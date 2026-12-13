@@ -1,3 +1,7 @@
+import java.io.FileInputStream
+import java.security.KeyStore
+import java.util.Collections
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -24,9 +28,24 @@ android {
     val keystorePass = System.getenv("SIGNING_KEYSTORE_PASSWORD")
     val keyAliasEnv = System.getenv("SIGNING_KEY_ALIAS")
     val keyPass = System.getenv("SIGNING_KEY_PASSWORD")
-    val hasReleaseKeystore = releaseKeystoreFile.exists() &&
+    val resolvedKeyAlias: String? = if (
+        releaseKeystoreFile.exists() &&
+        !keystorePass.isNullOrBlank()
+    ) {
+        runCatching {
+            val ks = KeyStore.getInstance("PKCS12")
+            FileInputStream(releaseKeystoreFile).use { ks.load(it, keystorePass.toCharArray()) }
+            val aliases = Collections.list(ks.aliases())
+            when {
+                !keyAliasEnv.isNullOrBlank() && aliases.contains(keyAliasEnv) && ks.isKeyEntry(keyAliasEnv) -> keyAliasEnv
+                else -> aliases.firstOrNull { ks.isKeyEntry(it) }
+            }
+        }.getOrNull()
+    } else {
+        null
+    }
+    val hasReleaseKeystore = !resolvedKeyAlias.isNullOrBlank() &&
         !keystorePass.isNullOrBlank() &&
-        !keyAliasEnv.isNullOrBlank() &&
         !keyPass.isNullOrBlank()
 
     signingConfigs {
@@ -34,7 +53,7 @@ android {
             create("release") {
                 storeFile = releaseKeystoreFile
                 storePassword = keystorePass
-                keyAlias = keyAliasEnv
+                keyAlias = resolvedKeyAlias
                 keyPassword = keyPass
             }
         }
