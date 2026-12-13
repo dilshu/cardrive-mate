@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -35,6 +36,7 @@ class CarBridgeService : Service() {
     private lateinit var preferences: DevicePreferences
     private lateinit var controller: BridgeController
     private var wifiLock: WifiManager.WifiLock? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -52,6 +54,7 @@ class CarBridgeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                releaseLocks()
                 serviceScope.launch {
                     controller.stop()
                     stopSelf()
@@ -64,7 +67,7 @@ class CarBridgeService : Service() {
             }
             else -> {
                 startInForeground()
-                acquireWifiLock()
+                acquireLocks()
                 serviceScope.launch {
                     val settings = preferences.settingsFlow.first()
                     controller.start(settings)
@@ -75,7 +78,7 @@ class CarBridgeService : Service() {
     }
 
     override fun onDestroy() {
-        releaseWifiLock()
+        releaseLocks()
         kotlinx.coroutines.runBlocking {
             withTimeoutOrNull(800L) {
                 controller.stop()
@@ -152,25 +155,38 @@ class CarBridgeService : Service() {
         manager.createNotificationChannel(channel)
     }
 
-    private fun acquireWifiLock() {
-        if (wifiLock?.isHeld == true) return
-        val wifiManager = applicationContext.getSystemService(WifiManager::class.java) ?: return
-        wifiLock = wifiManager.createWifiLock(
-            WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
-            "CarDriveMate:BridgeWifiLock"
-        ).apply {
-            setReferenceCounted(false)
-            runCatching { acquire() }
+    private fun acquireLocks() {
+        if (wifiLock?.isHeld != true) {
+            val wifiManager = applicationContext.getSystemService(WifiManager::class.java)
+            wifiLock = wifiManager?.createWifiLock(
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
+                "CarDriveMate:BridgeWifiLock"
+            )?.apply {
+                setReferenceCounted(false)
+                runCatching { acquire() }
+            }
+        }
+        if (wakeLock?.isHeld != true) {
+            val powerManager = applicationContext.getSystemService(PowerManager::class.java)
+            wakeLock = powerManager?.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "CarDriveMate:BridgeCpuLock"
+            )?.apply {
+                setReferenceCounted(false)
+                runCatching { acquire(12 * 60 * 60 * 1000L) }
+            }
         }
     }
 
-    private fun releaseWifiLock() {
+    private fun releaseLocks() {
         runCatching {
-            if (wifiLock?.isHeld == true) {
-                wifiLock?.release()
-            }
+            if (wifiLock?.isHeld == true) wifiLock?.release()
         }
         wifiLock = null
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        }
+        wakeLock = null
     }
 
     companion object {

@@ -116,7 +116,9 @@ class BridgeController(
                     promoteSession(session, settings.role, deviceName)
                 },
                 onPacket = { packet -> handleIncomingPacket(packet) },
-                onDisconnected = { lostSession, _ -> handleSessionLost(lostSession) }
+                onDisconnected = { lostSession, cause ->
+                    handleSessionLost(lostSession, cause?.javaClass?.simpleName ?: "EOF")
+                }
             )
         }
 
@@ -128,7 +130,9 @@ class BridgeController(
                     promoteSession(session, settings.role, deviceName)
                 },
                 onPacket = { packet -> handleIncomingPacket(packet) },
-                onDisconnected = { lostSession, _ -> handleSessionLost(lostSession) }
+                onDisconnected = { lostSession, cause ->
+                    handleSessionLost(lostSession, cause?.javaClass?.simpleName ?: "BT closed")
+                }
             )
         }
 
@@ -177,7 +181,9 @@ class BridgeController(
                                 hostIp = wifiTarget,
                                 scope = scope,
                                 onPacket = { packet -> handleIncomingPacket(packet) },
-                                onDisconnected = { lostSession, _ -> handleSessionLost(lostSession) }
+                                onDisconnected = { lostSession, cause ->
+                                    handleSessionLost(lostSession, cause?.javaClass?.simpleName ?: "Wi-Fi closed")
+                                }
                             )
                             if (wifiSession != null) {
                                 promoteSession(wifiSession, settings.role, deviceName)
@@ -215,7 +221,9 @@ class BridgeController(
                     hostIp = host,
                     scope = scope,
                     onPacket = { packet -> handleIncomingPacket(packet) },
-                    onDisconnected = { lostSession, _ -> handleSessionLost(lostSession) }
+                    onDisconnected = { lostSession, cause ->
+                        handleSessionLost(lostSession, cause?.javaClass?.simpleName ?: "Wi-Fi closed")
+                    }
                 )
                 if (session != null) {
                     promoteSession(session, settings.role, deviceName)
@@ -238,7 +246,9 @@ class BridgeController(
                 deviceAddress = settings.pairedBluetoothAddress,
                 scope = scope,
                 onPacket = { packet -> handleIncomingPacket(packet) },
-                onDisconnected = { lostSession, _ -> handleSessionLost(lostSession) }
+                onDisconnected = { lostSession, cause ->
+                    handleSessionLost(lostSession, cause?.javaClass?.simpleName ?: "BT closed")
+                }
             )
             if (session != null) {
                 promoteSession(session, settings.role, deviceName)
@@ -310,7 +320,7 @@ class BridgeController(
         sendClockPing()
     }
 
-    private suspend fun handleSessionLost(lostSession: StreamTransportSession) {
+    private suspend fun handleSessionLost(lostSession: StreamTransportSession, reason: String) {
         var didReset = false
         sessionLock.withLock {
             if (activeSession === lostSession) {
@@ -326,7 +336,7 @@ class BridgeController(
                     activeTransport = null,
                     peerEndpoint = "",
                     rttMs = null,
-                    statusMessage = "Link dropped — reconnecting..."
+                    statusMessage = "Link dropped ($reason) — reconnecting..."
                 )
             }
             onStatusNotificationUpdate(BridgeRuntimeHub.status.value)
@@ -339,7 +349,7 @@ class BridgeController(
             val current = sessionLock.withLock { activeSession } ?: continue
             val nowElapsed = SystemClock.elapsedRealtime()
             if (nowElapsed - lastRxElapsedMs > BridgeConstants.HEARTBEAT_TIMEOUT_MS) {
-                handleSessionLost(current)
+                handleSessionLost(current, "Heartbeat timeout")
                 current.close()
                 continue
             }
