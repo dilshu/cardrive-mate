@@ -91,5 +91,10 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".service.CarBridgeService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|location" />
+
     </application>
 </manifest>

@@ -17,7 +17,7 @@ object WifiTcpTransport {
         scope: CoroutineScope,
         onClientConnected: suspend (StreamTransportSession) -> Unit,
         onPacket: suspend (BridgePacket) -> Unit,
-        onDisconnected: suspend (Throwable?) -> Unit
+        onDisconnected: suspend (StreamTransportSession, Throwable?) -> Unit
     ): Job = scope.launch(Dispatchers.IO) {
         var serverSocket: ServerSocket? = null
         try {
@@ -57,7 +57,7 @@ object WifiTcpTransport {
         hostIp: String,
         scope: CoroutineScope,
         onPacket: suspend (BridgePacket) -> Unit,
-        onDisconnected: suspend (Throwable?) -> Unit,
+        onDisconnected: suspend (StreamTransportSession, Throwable?) -> Unit,
         connectTimeoutMs: Int = 2500
     ): StreamTransportSession? = withContext(Dispatchers.IO) {
         var socket: Socket? = null

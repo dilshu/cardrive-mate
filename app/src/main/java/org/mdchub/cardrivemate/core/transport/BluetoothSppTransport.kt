@@ -48,7 +48,7 @@ object BluetoothSppTransport {
         scope: CoroutineScope,
         onClientConnected: suspend (StreamTransportSession) -> Unit,
         onPacket: suspend (BridgePacket) -> Unit,
-        onDisconnected: suspend (Throwable?) -> Unit
+        onDisconnected: suspend (StreamTransportSession, Throwable?) -> Unit
     ): Job = scope.launch(Dispatchers.IO) {
         if (!PermissionChecker.hasBluetoothConnect(context)) return@launch
         val adapter = getAdapter(context) ?: return@launch
@@ -93,7 +93,7 @@ object BluetoothSppTransport {
         deviceAddress: String,
         scope: CoroutineScope,
         onPacket: suspend (BridgePacket) -> Unit,
-        onDisconnected: suspend (Throwable?) -> Unit
+        onDisconnected: suspend (StreamTransportSession, Throwable?) -> Unit
     ): StreamTransportSession? = withContext(Dispatchers.IO) {
         if (deviceAddress.isBlank()) return@withContext null
         if (!PermissionChecker.hasBluetoothConnect(context)) return@withContext null

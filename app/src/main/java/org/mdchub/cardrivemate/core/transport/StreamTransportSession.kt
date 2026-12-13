@@ -29,7 +29,7 @@ class StreamTransportSession(
     private val closeable: Closeable,
     private val scope: CoroutineScope,
     private val onPacket: suspend (BridgePacket) -> Unit,
-    private val onDisconnected: suspend (Throwable?) -> Unit
+    private val onDisconnected: suspend (StreamTransportSession, Throwable?) -> Unit
 ) {
     private val closed = AtomicBoolean(false)
     private val outboundQueue = Channel<String>(
@@ -89,6 +89,6 @@ class StreamTransportSession(
         runCatching { closeable.close() }
         readerJob?.cancel()
         writerJob?.cancel()
-        onDisconnected(cause)
+        onDisconnected(this, cause)
     }
 }

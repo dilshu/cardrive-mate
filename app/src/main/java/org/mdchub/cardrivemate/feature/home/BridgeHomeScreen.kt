@@ -1,0 +1,534 @@
+package org.mdchub.cardrivemate.feature.home
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import org.mdchub.cardrivemate.BuildConfig
+import org.mdchub.cardrivemate.core.transport.BluetoothSppTransport
+import org.mdchub.cardrivemate.core.transport.BridgeConnectionState
+import org.mdchub.cardrivemate.core.transport.BridgeStatus
+import org.mdchub.cardrivemate.core.transport.PairedBluetoothDevice
+import org.mdchub.cardrivemate.core.transport.TransportPreference
+import org.mdchub.cardrivemate.core.transport.TransportType
+import org.mdchub.cardrivemate.data.preferences.AppSettings
+import org.mdchub.cardrivemate.data.preferences.DeviceRole
+import org.mdchub.cardrivemate.data.preferences.PreferredNavApp
+import org.mdchub.cardrivemate.ui.theme.BrandColors
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BridgeHomeScreen(
+    settings: AppSettings,
+    bridgeStatus: BridgeStatus,
+    onStartBridge: () -> Unit,
+    onStopBridge: () -> Unit,
+    onSendTestPing: () -> Unit,
+    onTransportPrefSelected: (TransportPreference) -> Unit,
+    onSelectPairedBluetooth: (PairedBluetoothDevice) -> Unit,
+    onSaveManualHostIp: (String) -> Unit,
+    onNavAppSelected: (PreferredNavApp) -> Unit,
+    onToggleGsmCalls: (Boolean) -> Unit,
+    onToggleWhatsappCalls: (Boolean) -> Unit,
+    onToggleMockGps: (Boolean) -> Unit,
+    onReopenWizard: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var showBtDialog by remember { mutableStateOf(false) }
+    var bondedDevices by remember { mutableStateOf<List<PairedBluetoothDevice>>(emptyList()) }
+    var manualIpDraft by remember(settings.manualHostIp) { mutableStateOf(settings.manualHostIp) }
+
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = BrandColors.Obsidian
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "CARDRIVE MATE • PHASE 2 BRIDGE",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Text(
+                            text = "${settings.role.deviceHint} — ${settings.role.title}",
+                            style = MaterialTheme.typography.headlineMedium
+                        )
+                        Text(
+                            text = BuildConfig.FLAVOR_LABEL,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onReopenWizard,
+                        border = BorderStroke(1.dp, BrandColors.BorderSubtle)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapHoriz,
+                            contentDescription = "Setup Wizard",
+                            tint = BrandColors.Mint
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Wizard", color = BrandColors.TextPrimary)
+                    }
+                }
+            }
+
+            // Live Bridge Connection Card
+            item {
+                val isConnected = bridgeStatus.connectionState == BridgeConnectionState.CONNECTED
+                val accent = when (bridgeStatus.connectionState) {
+                    BridgeConnectionState.CONNECTED -> BrandColors.Mint
+                    BridgeConnectionState.ERROR -> BrandColors.CoralRed
+                    BridgeConnectionState.IDLE -> BrandColors.BorderSubtle
+                    else -> BrandColors.Amber
+                }
+
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = BrandColors.SlateElevated),
+                    border = BorderStroke(1.5.dp, accent)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (isConnected) Icons.Rounded.Link else Icons.Rounded.LinkOff,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = bridgeStatus.connectionState.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = accent
+                                    )
+                                    Text(
+                                        text = bridgeStatus.statusMessage,
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
+                            }
+                            if (bridgeStatus.activeTransport != null) {
+                                Icon(
+                                    imageVector = if (bridgeStatus.activeTransport == TransportType.WIFI_HOTSPOT) {
+                                        Icons.Rounded.Wifi
+                                    } else {
+                                        Icons.Rounded.Bluetooth
+                                    },
+                                    contentDescription = null,
+                                    tint = BrandColors.Mint
+                                )
+                            }
+                        }
+
+                        if (isConnected) {
+                            val peerText = bridgeStatus.peerDeviceName.ifBlank { bridgeStatus.peerEndpoint }
+                            val rttText = bridgeStatus.rttMs?.let { "${it} ms" } ?: "--"
+                            val offsetText = bridgeStatus.clockOffsetMs?.let { "${it} ms" } ?: "--"
+                            Text(
+                                text = "Peer: $peerText  |  RTT: $rttText  |  Clock Δ: $offsetText",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BrandColors.TextPrimary
+                            )
+                            Text(
+                                text = "Packets TX: ${bridgeStatus.txPackets}  •  RX: ${bridgeStatus.rxPackets}" +
+                                    (bridgeStatus.lastTestPingRttMs?.let { "  •  Last Ping: ${it} ms" } ?: ""),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    if (bridgeStatus.isServiceRunning) onStopBridge() else onStartBridge()
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (bridgeStatus.isServiceRunning) BrandColors.CoralRed else BrandColors.Mint,
+                                    contentColor = if (bridgeStatus.isServiceRunning) BrandColors.TextPrimary else BrandColors.Obsidian
+                                ),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (bridgeStatus.isServiceRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = null
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (bridgeStatus.isServiceRunning) "Stop Bridge" else "Start Bridge",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = onSendTestPing,
+                                enabled = isConnected,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isConnected) BrandColors.Mint else BrandColors.BorderSubtle
+                                ),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    text = "Test Ping",
+                                    color = if (isConnected) BrandColors.Mint else BrandColors.TextMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Wireless Transport Configuration Card
+            item {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = BrandColors.Slate),
+                    border = BorderStroke(1.dp, BrandColors.BorderSubtle)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Wireless Transport Mode",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TransportPreference.entries.forEach { pref ->
+                                FilterChip(
+                                    selected = settings.transportPreference == pref,
+                                    onClick = { onTransportPrefSelected(pref) },
+                                    label = { Text(pref.label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = BrandColors.Mint,
+                                        selectedLabelColor = BrandColors.Obsidian
+                                    )
+                                )
+                            }
+                        }
+
+                        if (settings.role == DeviceRole.HAND_PHONE) {
+                            val ipList = bridgeStatus.localIps.joinToString(", ").ifBlank { "Turn ON Wi-Fi Hotspot (or connect Wi-Fi)" }
+                            Text(
+                                text = "Local IP(s): $ipList  •  TCP :49153  •  BT SPP Ready",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Text(
+                                text = "Step: Keep Honor X7 Wi-Fi Hotspot ON (or pair Bluetooth with ZmBIZI Z2) and tap Start Bridge.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        } else if (settings.role == DeviceRole.CAR_DISPLAY) {
+                            Text(
+                                text = "Hotspot Gateway IP: ${bridgeStatus.detectedGatewayIp ?: "Not on Wi-Fi yet"}",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Bluetooth Fallback Device",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = if (settings.pairedBluetoothAddress.isNotBlank()) {
+                                            "${settings.pairedBluetoothName} (${settings.pairedBluetoothAddress})"
+                                        } else {
+                                            "Not selected (pair Honor X7 in Android Bluetooth settings first)"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        bondedDevices = BluetoothSppTransport.listBondedDevices(context)
+                                        showBtDialog = true
+                                    },
+                                    border = BorderStroke(1.dp, BrandColors.Mint)
+                                ) {
+                                    Text("Select", color = BrandColors.Mint)
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = manualIpDraft,
+                                    onValueChange = { manualIpDraft = it },
+                                    label = { Text("Optional Manual Host IP") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = { onSaveManualHostIp(manualIpDraft) },
+                                    border = BorderStroke(1.dp, BrandColors.BorderSubtle)
+                                ) {
+                                    Text("Save", color = BrandColors.TextPrimary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (settings.role == DeviceRole.CAR_DISPLAY) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = BrandColors.Slate),
+                        border = BorderStroke(1.dp, BrandColors.BorderSubtle)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GpsFixed,
+                                    contentDescription = null,
+                                    tint = BrandColors.Mint
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Car Navigation Preferences",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PreferredNavApp.entries.forEach { navApp ->
+                                    FilterChip(
+                                        selected = settings.preferredNavApp == navApp,
+                                        onClick = { onNavAppSelected(navApp) },
+                                        label = { Text(navApp.label) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = BrandColors.Mint,
+                                            selectedLabelColor = BrandColors.Obsidian
+                                        )
+                                    )
+                                }
+                            }
+                            if (BuildConfig.MOCK_LOCATION_ENABLED) {
+                                ToggleRow(
+                                    title = "Mock GPS Bridge (Google Maps / Waze)",
+                                    subtitle = "Will inject fused Honor X7 + Z2 GPS in Phase 3",
+                                    checked = settings.mockGpsEnabled,
+                                    onCheckedChange = onToggleMockGps
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = BrandColors.Slate),
+                    border = BorderStroke(1.dp, BrandColors.BorderSubtle)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhoneInTalk,
+                                contentDescription = null,
+                                tint = BrandColors.Mint
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Incoming Call Mirroring (GSM + WhatsApp)",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        ToggleRow(
+                            title = "GSM SIM Calls",
+                            subtitle = "Show caller name & number on ZmBIZI Z2 (Phase 5)",
+                            checked = settings.mirrorGsmCalls,
+                            onCheckedChange = onToggleGsmCalls
+                        )
+                        ToggleRow(
+                            title = "WhatsApp / Business Calls",
+                            subtitle = "Mirror WhatsApp incoming caller name (Phase 5)",
+                            checked = settings.mirrorWhatsappCalls,
+                            onCheckedChange = onToggleWhatsappCalls
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showBtDialog) {
+        AlertDialog(
+            onDismissRequest = { showBtDialog = false },
+            containerColor = BrandColors.Slate,
+            title = {
+                Text(
+                    text = "Select Paired Honor X7",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                if (bondedDevices.isEmpty()) {
+                    Text(
+                        text = "No paired Bluetooth devices found. Pair Honor X7 and ZmBIZI Z2 in Android Bluetooth Settings first.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        bondedDevices.forEach { device ->
+                            OutlinedButton(
+                                onClick = {
+                                    onSelectPairedBluetooth(device)
+                                    showBtDialog = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (device.address == settings.pairedBluetoothAddress) {
+                                        BrandColors.Mint
+                                    } else {
+                                        BrandColors.BorderSubtle
+                                    }
+                                )
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Text(device.name, color = BrandColors.TextPrimary)
+                                    Text(device.address, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                ) {
+                    Text("BT Settings", color = BrandColors.Mint)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBtDialog = false }) {
+                    Text("Close", color = BrandColors.TextMuted)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Text(text = subtitle, style = MaterialTheme.typography.bodyMedium)
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = BrandColors.Obsidian,
+                checkedTrackColor = BrandColors.Mint
+            )
+        )
+    }
+}
