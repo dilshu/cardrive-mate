@@ -1,5 +1,6 @@
 package org.mdchub.cardrivemate.feature.onboarding
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -40,6 +41,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,6 +69,8 @@ fun OnboardingScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var permissionCheckTick by remember { mutableIntStateOf(0) }
+    var lastPermissionLaunchMs by remember { mutableLongStateOf(0L) }
+    var requestingBackgroundLocation by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -79,7 +84,19 @@ fun OnboardingScreen(
 
     val runtimePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) {
+    ) { results ->
+        val elapsedMs = System.currentTimeMillis() - lastPermissionLaunchMs
+        val bgSuppressed = requestingBackgroundLocation &&
+            results[Manifest.permission.ACCESS_BACKGROUND_LOCATION] == false &&
+            elapsedMs < 450L
+        requestingBackgroundLocation = false
+        if (bgSuppressed) {
+            launchSafely(
+                context,
+                PermissionChecker.buildAppSettingsIntent(context),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+        }
         permissionCheckTick++
     }
 
@@ -175,7 +192,9 @@ fun OnboardingScreen(
                             handlePermissionAction(
                                 context = context,
                                 requirement = req,
-                                onLaunchRuntime = { perms ->
+                                onLaunchRuntime = { perms, isBgLocation ->
+                                    requestingBackgroundLocation = isBgLocation
+                                    lastPermissionLaunchMs = System.currentTimeMillis()
                                     runtimePermissionLauncher.launch(perms.toTypedArray())
                                 }
                             )
@@ -360,20 +379,26 @@ private fun WarningBanner(text: String, isError: Boolean) {
 private fun handlePermissionAction(
     context: Context,
     requirement: PermissionRequirement,
-    onLaunchRuntime: (List<String>) -> Unit
+    onLaunchRuntime: (permissions: List<String>, isBackgroundLocation: Boolean) -> Unit
 ) {
     when (requirement.actionType) {
         PermissionActionType.RUNTIME_PERMISSIONS -> {
             if (requirement.runtimePermissions.isNotEmpty()) {
-                onLaunchRuntime(requirement.runtimePermissions)
+                onLaunchRuntime(requirement.runtimePermissions, false)
             }
         }
         PermissionActionType.BACKGROUND_LOCATION_SETTINGS -> {
-            launchSafely(
-                context,
-                PermissionChecker.buildAppSettingsIntent(context),
-                Intent(Settings.ACTION_SETTINGS)
-            )
+            if (!PermissionChecker.hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)) {
+                onLaunchRuntime(
+                    listOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ),
+                    false
+                )
+            } else {
+                onLaunchRuntime(listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), true)
+            }
         }
         PermissionActionType.BATTERY_OPTIMIZATION -> {
             launchSafely(

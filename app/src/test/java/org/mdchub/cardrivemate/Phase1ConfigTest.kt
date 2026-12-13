@@ -54,4 +54,27 @@ class Phase1ConfigTest {
         )
         assertFalse(PermissionChecker.hasAllRequired(missingRequired))
     }
+
+    @Test
+    fun `optional background location does not block wizard completion`() {
+        val items = listOf(
+            PermissionRequirement(
+                id = "location_fine",
+                title = "Precise GPS Location",
+                description = "Granted",
+                isGranted = true,
+                isRequired = true,
+                actionType = PermissionActionType.RUNTIME_PERMISSIONS
+            ),
+            PermissionRequirement(
+                id = "location_background",
+                title = "Allow Location All the Time",
+                description = "Optional",
+                isGranted = false,
+                isRequired = false,
+                actionType = PermissionActionType.BACKGROUND_LOCATION_SETTINGS
+            )
+        )
+        assertTrue(PermissionChecker.hasAllRequired(items))
+    }
 }
