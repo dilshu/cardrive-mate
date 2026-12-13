@@ -1,5 +1,7 @@
 package org.mdchub.cardrivemate
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,9 +14,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import org.mdchub.cardrivemate.core.fusion.FusionRuntimeHub
 import org.mdchub.cardrivemate.core.transport.BridgeRuntimeHub
 import org.mdchub.cardrivemate.data.preferences.AppSettings
 import org.mdchub.cardrivemate.data.preferences.DevicePreferences
+import org.mdchub.cardrivemate.data.preferences.PreferredNavApp
 import org.mdchub.cardrivemate.feature.home.BridgeHomeScreen
 import org.mdchub.cardrivemate.feature.onboarding.OnboardingScreen
 import org.mdchub.cardrivemate.service.CarBridgeService
@@ -32,6 +36,7 @@ class MainActivity : ComponentActivity() {
                 initialValue = AppSettings()
             )
             val bridgeStatus by BridgeRuntimeHub.status.collectAsStateWithLifecycle()
+            val fusionState by FusionRuntimeHub.state.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
 
             CarDriveMateTheme {
@@ -54,6 +59,7 @@ class MainActivity : ComponentActivity() {
                     BridgeHomeScreen(
                         settings = settings,
                         bridgeStatus = bridgeStatus,
+                        fusionState = fusionState,
                         onStartBridge = {
                             CarBridgeService.startBridge(applicationContext)
                         },
@@ -62,6 +68,9 @@ class MainActivity : ComponentActivity() {
                         },
                         onSendTestPing = {
                             CarBridgeService.sendTestPing(applicationContext)
+                        },
+                        onLaunchPreferredNav = {
+                            launchPreferredNavApp(settings.preferredNavApp)
                         },
                         onTransportPrefSelected = { pref ->
                             scope.launch {
@@ -97,7 +106,12 @@ class MainActivity : ComponentActivity() {
                             scope.launch { preferences.setMirrorWhatsappCalls(enabled) }
                         },
                         onToggleMockGps = { enabled ->
-                            scope.launch { preferences.setMockGpsEnabled(enabled) }
+                            scope.launch {
+                                preferences.setMockGpsEnabled(enabled)
+                                if (bridgeStatus.isServiceRunning) {
+                                    CarBridgeService.syncMockGps(applicationContext, enabled)
+                                }
+                            }
                         },
                         onReopenWizard = {
                             if (bridgeStatus.isServiceRunning) {
@@ -109,6 +123,20 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    private fun launchPreferredNavApp(navApp: PreferredNavApp) {
+        val launchIntent = packageManager.getLaunchIntentForPackage(navApp.packageName)
+        if (launchIntent != null) {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { startActivity(launchIntent) }
+        } else {
+            val storeIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("market://details?id=${navApp.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { startActivity(storeIntent) }
         }
     }
 }

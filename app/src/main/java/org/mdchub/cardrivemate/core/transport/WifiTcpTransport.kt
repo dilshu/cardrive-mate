@@ -30,6 +30,7 @@ object WifiTcpTransport {
                 try {
                     val client = serverSocket.accept()
                     client.tcpNoDelay = true
+                    client.keepAlive = true
                     val remoteHost = client.inetAddress?.hostAddress ?: "wifi-peer"
                     val session = StreamTransportSession(
                         transportType = TransportType.WIFI_HOTSPOT,
@@ -64,6 +65,7 @@ object WifiTcpTransport {
         try {
             socket = Socket().apply {
                 tcpNoDelay = true
+                keepAlive = true
                 connect(InetSocketAddress(hostIp, BridgeConstants.TCP_PORT), connectTimeoutMs)
             }
             StreamTransportSession(

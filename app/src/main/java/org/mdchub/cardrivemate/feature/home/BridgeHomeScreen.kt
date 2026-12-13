@@ -55,6 +55,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.mdchub.cardrivemate.BuildConfig
+import org.mdchub.cardrivemate.core.fusion.FusionMode
+import org.mdchub.cardrivemate.core.fusion.FusionUiState
+import org.mdchub.cardrivemate.core.fusion.SourceHealth
 import org.mdchub.cardrivemate.core.transport.BluetoothSppTransport
 import org.mdchub.cardrivemate.core.transport.BridgeConnectionState
 import org.mdchub.cardrivemate.core.transport.BridgeStatus
@@ -71,9 +74,11 @@ import org.mdchub.cardrivemate.ui.theme.BrandColors
 fun BridgeHomeScreen(
     settings: AppSettings,
     bridgeStatus: BridgeStatus,
+    fusionState: FusionUiState,
     onStartBridge: () -> Unit,
     onStopBridge: () -> Unit,
     onSendTestPing: () -> Unit,
+    onLaunchPreferredNav: () -> Unit,
     onTransportPrefSelected: (TransportPreference) -> Unit,
     onSelectPairedBluetooth: (PairedBluetoothDevice) -> Unit,
     onSaveManualHostIp: (String) -> Unit,
@@ -106,7 +111,7 @@ fun BridgeHomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "CARDRIVE MATE • PHASE 2 BRIDGE",
+                            text = "CARDRIVE MATE • PHASE 3 GPS FUSION",
                             style = MaterialTheme.typography.labelMedium
                         )
                         Text(
@@ -254,6 +259,118 @@ fun BridgeHomeScreen(
                 }
             }
 
+            // Dual-Phone GPS Accuracy & Fusion Telemetry Card
+            item {
+                val res = fusionState.result
+                val fusionAccent = when (res.mode) {
+                    FusionMode.FUSED_DUAL, FusionMode.HAND_PRIMARY, FusionMode.CAR_PRIMARY -> BrandColors.Mint
+                    FusionMode.DEAD_RECKONING -> BrandColors.Amber
+                    FusionMode.WAITING -> BrandColors.BorderSubtle
+                }
+
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = BrandColors.Slate),
+                    border = BorderStroke(1.dp, fusionAccent)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "DUAL-GPS ACCURACY ENGINE",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Text(
+                                text = res.mode.label.uppercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = fusionAccent
+                            )
+                        }
+
+                        if (res.hasValidFix) {
+                            val speedKmh = (res.speedMps * 3.6f).toInt()
+                            val coordText = String.format(java.util.Locale.US, "%.5f, %.5f", res.latitude, res.longitude)
+                            val deltaText = res.disagreementMeters?.let { "Delta: ${it.toInt()}m" } ?: "Single lock"
+                            Text(
+                                text = "Output: ±${res.accuracyMeters.toInt()}m  |  $speedKmh km/h  |  $deltaText",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Coords: $coordText",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BrandColors.TextMuted
+                            )
+                        } else {
+                            Text(
+                                text = if (fusionState.isSamplingActive) {
+                                    "Acquiring GNSS satellites..."
+                                } else {
+                                    "Tap Start Bridge above to begin GPS fusion"
+                                },
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+
+                        val handAcc = res.handAccuracyMeters?.let { "±${it.toInt()}m" } ?: "--"
+                        val carAcc = res.carAccuracyMeters?.let { "±${it.toInt()}m" } ?: "--"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SourceBadgeCard(
+                                title = "Honor X7 (Hand)",
+                                detail = "$handAcc • ${res.handSatellites} sats • ${res.handStatus.label}",
+                                health = res.handStatus,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (settings.role == DeviceRole.CAR_DISPLAY) {
+                                SourceBadgeCard(
+                                    title = "ZmBIZI Z2 (Car)",
+                                    detail = "$carAcc • ${res.carSatellites} sats • ${res.carStatus.label}",
+                                    health = res.carStatus,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = if (settings.role == DeviceRole.HAND_PHONE) {
+                                "${fusionState.mockBridgeStatus}  •  Fixes sent: ${fusionState.localFixesSent}"
+                            } else {
+                                "Mock GPS: ${fusionState.mockBridgeStatus}  •  Honor fixes RX: ${fusionState.remoteFixesReceived}"
+                            },
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+
+                        if (settings.role == DeviceRole.CAR_DISPLAY) {
+                            OutlinedButton(
+                                onClick = onLaunchPreferredNav,
+                                modifier = Modifier.fillMaxWidth(),
+                                border = BorderStroke(1.dp, BrandColors.Mint),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GpsFixed,
+                                    contentDescription = null,
+                                    tint = BrandColors.Mint
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Open ${settings.preferredNavApp.label} Now",
+                                    color = BrandColors.Mint
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Wireless Transport Configuration Card
             item {
                 Card(
@@ -391,7 +508,7 @@ fun BridgeHomeScreen(
                             if (BuildConfig.MOCK_LOCATION_ENABLED) {
                                 ToggleRow(
                                     title = "Mock GPS Bridge (Google Maps / Waze)",
-                                    subtitle = "Will inject fused Honor X7 + Z2 GPS in Phase 3",
+                                    subtitle = "Injects fused Honor X7 + Z2 GPS directly into Maps / Waze / 2GIS",
                                     checked = settings.mockGpsEnabled,
                                     onCheckedChange = onToggleMockGps
                                 )
@@ -503,6 +620,35 @@ fun BridgeHomeScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun SourceBadgeCard(
+    title: String,
+    detail: String,
+    health: SourceHealth,
+    modifier: Modifier = Modifier
+) {
+    val border = when (health) {
+        SourceHealth.ACTIVE -> BrandColors.Mint
+        SourceHealth.QUARANTINED -> BrandColors.CoralRed
+        SourceHealth.STALE -> BrandColors.Amber
+        SourceHealth.UNAVAILABLE -> BrandColors.BorderSubtle
+    }
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = BrandColors.SlateElevated),
+        border = BorderStroke(1.dp, border)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Text(text = detail, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

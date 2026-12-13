@@ -15,7 +15,7 @@ object BridgeConstants {
     const val BT_SERVICE_NAME = "CarDriveMateBridge"
     val BT_SERVICE_UUID: UUID = UUID.fromString("8f3a1c20-6e8b-4d7f-9b2a-3c5d8e1a4f72")
     const val HEARTBEAT_INTERVAL_MS = 3_000L
-    const val HEARTBEAT_TIMEOUT_MS = 10_000L
+    const val HEARTBEAT_TIMEOUT_MS = 20_000L
     const val CLOCK_SYNC_INTERVAL_MS = 30_000L
 }
 
