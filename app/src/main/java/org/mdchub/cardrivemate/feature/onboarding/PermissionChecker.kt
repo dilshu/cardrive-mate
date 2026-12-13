@@ -66,14 +66,16 @@ object PermissionChecker {
             )
         )
 
-        // 2. Background Location (two-step flow required on Android 10/11+)
+        // 2. Background Location (two-step runtime flow on Android 10/11+; optional with Foreground Service)
         val bgGranted = hasPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         items += PermissionRequirement(
             id = "location_background",
             title = "Allow Location All the Time",
-            description = "Keeps GPS fusion active when screen locks or Maps runs in foreground.",
+            description = "Optional: 'While using the app' already works while CarDrive service is running. Tap Grant to request 'Allow all the time' if supported.",
             isGranted = bgGranted,
-            actionType = PermissionActionType.BACKGROUND_LOCATION_SETTINGS
+            isRequired = false,
+            actionType = PermissionActionType.BACKGROUND_LOCATION_SETTINGS,
+            runtimePermissions = listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         )
 
         // 3. Bluetooth Runtime Permissions (API 31+; auto-granted at install on Android 11)
