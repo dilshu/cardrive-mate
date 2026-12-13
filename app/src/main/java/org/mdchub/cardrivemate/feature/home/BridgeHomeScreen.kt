@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
@@ -67,6 +68,7 @@ import org.mdchub.cardrivemate.core.transport.TransportType
 import org.mdchub.cardrivemate.data.preferences.AppSettings
 import org.mdchub.cardrivemate.data.preferences.DeviceRole
 import org.mdchub.cardrivemate.data.preferences.PreferredNavApp
+import org.mdchub.cardrivemate.feature.navigation.NavUiState
 import org.mdchub.cardrivemate.ui.theme.BrandColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -75,9 +77,12 @@ fun BridgeHomeScreen(
     settings: AppSettings,
     bridgeStatus: BridgeStatus,
     fusionState: FusionUiState,
+    navState: NavUiState,
     onStartBridge: () -> Unit,
     onStopBridge: () -> Unit,
     onSendTestPing: () -> Unit,
+    onSendDestination: (String) -> Unit,
+    onRelaunchLastNav: () -> Unit,
     onLaunchPreferredNav: () -> Unit,
     onTransportPrefSelected: (TransportPreference) -> Unit,
     onSelectPairedBluetooth: (PairedBluetoothDevice) -> Unit,
@@ -93,6 +98,7 @@ fun BridgeHomeScreen(
     var showBtDialog by remember { mutableStateOf(false) }
     var bondedDevices by remember { mutableStateOf<List<PairedBluetoothDevice>>(emptyList()) }
     var manualIpDraft by remember(settings.manualHostIp) { mutableStateOf(settings.manualHostIp) }
+    var destinationInput by remember { mutableStateOf("") }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -111,7 +117,7 @@ fun BridgeHomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "CARDRIVE MATE • PHASE 3 GPS FUSION",
+                            text = "CARDRIVE MATE • PHASE 4 NAV HANDOFF",
                             style = MaterialTheme.typography.labelMedium
                         )
                         Text(
@@ -254,6 +260,68 @@ fun BridgeHomeScreen(
                                     color = if (isConnected) BrandColors.Mint else BrandColors.TextMuted
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Hand Phone Quick Destination Handoff Card (Honor X7 -> ZmBIZI Z2)
+            if (settings.role == DeviceRole.HAND_PHONE) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = BrandColors.Slate),
+                        border = BorderStroke(1.dp, BrandColors.Mint)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Navigation,
+                                    contentDescription = null,
+                                    tint = BrandColors.Mint
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Send Destination to Car Phone",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            Text(
+                                text = "Tip: In Google Maps or WhatsApp, tap Share -> Send to CarDrive, or enter a place/link below:",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            OutlinedTextField(
+                                value = destinationInput,
+                                onValueChange = { destinationInput = it },
+                                label = { Text("Place name, address, or Maps link") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    val query = destinationInput.trim()
+                                    if (query.isNotEmpty()) {
+                                        onSendDestination(query)
+                                    }
+                                },
+                                enabled = destinationInput.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BrandColors.Mint,
+                                    contentColor = BrandColors.Obsidian
+                                ),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Start Navigation on ZmBIZI Z2", fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                text = navState.lastStatusText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BrandColors.TextMuted
+                            )
                         }
                     }
                 }
@@ -512,6 +580,24 @@ fun BridgeHomeScreen(
                                     checked = settings.mockGpsEnabled,
                                     onCheckedChange = onToggleMockGps
                                 )
+                            }
+                            Text(
+                                text = navState.lastStatusText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BrandColors.TextMuted
+                            )
+                            if (navState.lastDestinationLabel.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = onRelaunchLastNav,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    border = BorderStroke(1.dp, BrandColors.BorderSubtle),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Re-launch: ${navState.lastDestinationLabel}",
+                                        color = BrandColors.TextPrimary
+                                    )
+                                }
                             }
                         }
                     }
