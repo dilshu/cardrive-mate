@@ -27,7 +27,8 @@ class Phase2TransportTest {
             BridgePacket.TestPing(id = "abc123", sentEpochMs = 3000L),
             BridgePacket.TestPong(id = "abc123", originalSentMs = 3000L, responderEpochMs = 3510L),
             BridgePacket.LocationFix(25.2048, 55.2708, 3.2f, 14.5f, 90f, 10.0, 12345L, 4000L, 18, 34.2f),
-            BridgePacket.NavDestination(25.1972, 55.2744, "Dubai Mall", autoStart = true),
+            BridgePacket.NavDestination(25.1972, 55.2744, "Dubai Mall", autoStart = true, avoidTolls = true),
+            BridgePacket.NavControl(action = "STOP", avoidTolls = false),
             BridgePacket.CallEvent("call-1", "RINGING", "Dilshad", "+971500000000", "WHATSAPP", 5000L)
         )
 

@@ -70,4 +70,25 @@ class Phase4NavTest {
             CarNavLauncher.buildUriString(queryOnly, PreferredNavApp.GOOGLE_MAPS)
         )
     }
+
+    @Test
+    fun `appends avoid tolls parameter to google maps navigation and preview uris`() {
+        val noTollsNav = BridgePacket.NavDestination(
+            latitude = 11.2588,
+            longitude = 75.7804,
+            label = "Calicut",
+            autoStart = true,
+            avoidTolls = true
+        )
+        assertEquals(
+            "google.navigation:q=11.2588,75.7804&mode=d&avoid=t",
+            CarNavLauncher.buildUriString(noTollsNav, PreferredNavApp.GOOGLE_MAPS)
+        )
+
+        val noTollsPreview = noTollsNav.copy(autoStart = false)
+        assertEquals(
+            "https://www.google.com/maps/dir/?api=1&destination=11.2588,75.7804&travelmode=driving&avoid=tolls",
+            CarNavLauncher.buildUriString(noTollsPreview, PreferredNavApp.GOOGLE_MAPS)
+        )
+    }
 }
