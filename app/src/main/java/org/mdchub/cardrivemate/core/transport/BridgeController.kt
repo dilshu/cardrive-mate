@@ -441,6 +441,7 @@ class BridgeController(
             is BridgePacket.Heartbeat -> Unit
             is BridgePacket.LocationFix,
             is BridgePacket.NavDestination,
+            is BridgePacket.NavControl,
             is BridgePacket.CallEvent -> {
                 BridgeRuntimeHub.emitIncoming(packet)
             }
