@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.mdchub.cardrivemate.BuildConfig
+import org.mdchub.cardrivemate.core.transport.TransportPreference
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "cardrive_settings")
 
@@ -43,7 +44,11 @@ data class AppSettings(
     val mirrorGsmCalls: Boolean = true,
     val mirrorWhatsappCalls: Boolean = true,
     val mockGpsEnabled: Boolean = BuildConfig.MOCK_LOCATION_ENABLED,
-    val onboardingComplete: Boolean = false
+    val onboardingComplete: Boolean = false,
+    val transportPreference: TransportPreference = TransportPreference.AUTO,
+    val pairedBluetoothName: String = "",
+    val pairedBluetoothAddress: String = "",
+    val manualHostIp: String = ""
 )
 
 class DevicePreferences(private val context: Context) {
@@ -55,6 +60,10 @@ class DevicePreferences(private val context: Context) {
         val MIRROR_WHATSAPP = booleanPreferencesKey("mirror_whatsapp_calls")
         val MOCK_GPS = booleanPreferencesKey("mock_gps_enabled")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val TRANSPORT_PREF = stringPreferencesKey("transport_preference")
+        val BT_NAME = stringPreferencesKey("paired_bt_name")
+        val BT_ADDRESS = stringPreferencesKey("paired_bt_address")
+        val MANUAL_HOST_IP = stringPreferencesKey("manual_host_ip")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -68,7 +77,13 @@ class DevicePreferences(private val context: Context) {
             mirrorWhatsappCalls = prefs[Keys.MIRROR_WHATSAPP] ?: true,
             mockGpsEnabled = (prefs[Keys.MOCK_GPS] ?: BuildConfig.MOCK_LOCATION_ENABLED) &&
                 BuildConfig.MOCK_LOCATION_ENABLED,
-            onboardingComplete = prefs[Keys.ONBOARDING_DONE] ?: false
+            onboardingComplete = prefs[Keys.ONBOARDING_DONE] ?: false,
+            transportPreference = prefs[Keys.TRANSPORT_PREF]?.let {
+                runCatching { TransportPreference.valueOf(it) }.getOrNull()
+            } ?: TransportPreference.AUTO,
+            pairedBluetoothName = prefs[Keys.BT_NAME] ?: "",
+            pairedBluetoothAddress = prefs[Keys.BT_ADDRESS] ?: "",
+            manualHostIp = prefs[Keys.MANUAL_HOST_IP] ?: ""
         )
     }
 
@@ -105,6 +120,25 @@ class DevicePreferences(private val context: Context) {
     suspend fun setOnboardingComplete(complete: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.ONBOARDING_DONE] = complete
+        }
+    }
+
+    suspend fun setTransportPreference(preference: TransportPreference) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.TRANSPORT_PREF] = preference.name
+        }
+    }
+
+    suspend fun setPairedBluetoothDevice(name: String, address: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.BT_NAME] = name
+            prefs[Keys.BT_ADDRESS] = address
+        }
+    }
+
+    suspend fun setManualHostIp(ip: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.MANUAL_HOST_IP] = ip.trim()
         }
     }
 }
