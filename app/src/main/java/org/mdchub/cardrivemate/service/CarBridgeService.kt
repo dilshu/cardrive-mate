@@ -62,8 +62,11 @@ class CarBridgeService : Service() {
             ACTION_STOP -> {
                 releaseLocks()
                 fusionCoordinator.stop()
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 serviceScope.launch {
-                    controller.stop()
+                    withTimeoutOrNull(800L) {
+                        controller.stop()
+                    }
                     stopSelf()
                 }
                 return START_NOT_STICKY

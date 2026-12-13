@@ -73,11 +73,11 @@ class BridgeController(
     suspend fun stop() {
         workerJob?.cancel()
         workerJob = null
-        sessionLock.withLock {
-            val existing = activeSession
+        val existing = sessionLock.withLock {
+            val old = activeSession
             activeSession = null
             BridgeRuntimeHub.setActiveSession(null)
-            existing?.close()
+            old
         }
         BridgeRuntimeHub.updateStatus {
             BridgeStatus(
@@ -86,6 +86,7 @@ class BridgeController(
                 statusMessage = "Bridge stopped"
             )
         }
+        existing?.close()
     }
 
     private fun stopSync() {
