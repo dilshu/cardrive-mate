@@ -1,0 +1,57 @@
+name: Build CarDrive Mate APKs
+
+on:
+  push:
+    branches: [ main, "feat/**" ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Test & Build Dual-Flavor APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+          validate-wrappers: false
+
+      - name: Run unit tests
+        run: gradle testBankingSafeDebugUnitTest --stacktrace
+
+      - name: Build Honor X7 APK (bankingSafe)
+        run: gradle assembleBankingSafeDebug --stacktrace
+
+      - name: Build ZmBIZI Z2 APK (mockGpsBridge)
+        run: gradle assembleMockGpsBridgeDebug --stacktrace
+
+      - name: Upload Honor X7 APK (bankingSafe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarDriveMate-HonorX7-bankingSafe-debug
+          path: app/build/outputs/apk/bankingSafe/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload ZmBIZI Z2 APK (mockGpsBridge)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarDriveMate-ZmBiziZ2-mockGpsBridge-debug
+          path: app/build/outputs/apk/mockGpsBridge/debug/*.apk
+          if-no-files-found: error
