@@ -6,9 +6,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import org.mdchub.cardrivemate.core.transport.BridgeConnectionState
-import org.mdchub.cardrivemate.core.transport.BridgePacket
-import org.mdchub.cardrivemate.core.transport.BridgeRuntimeHub
 
 /**
  * Receives shared destinations from Google Maps, WhatsApp, or browser on Honor X7
@@ -27,61 +24,17 @@ class ShareReceiverActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            val resolved = MapLinkResolver.resolve(sharedText)
-            if (resolved == null) {
-                Toast.makeText(
-                    this@ShareReceiverActivity,
-                    "Could not read destination",
-                    Toast.LENGTH_SHORT
-                ).show()
-                finish()
-                return@launch
+            val outcome = NavHandoffDispatcher.resolveAndSend(sharedText)
+            val message = when {
+                outcome == null -> "Could not read destination"
+                outcome.sentImmediately -> "Sent to Car Phone: ${outcome.label}"
+                else -> "Bridge offline — queued '${outcome.label}' for Car Phone"
             }
-
-            val packet = BridgePacket.NavDestination(
-                latitude = resolved.latitude ?: 0.0,
-                longitude = resolved.longitude ?: 0.0,
-                label = resolved.label,
-                autoStart = true
-            )
-
-            val isConnected =
-                BridgeRuntimeHub.status.value.connectionState == BridgeConnectionState.CONNECTED
-            val sent = if (isConnected) BridgeRuntimeHub.sendPacket(packet) else false
-
-            if (sent) {
-                NavRuntimeHub.update {
-                    it.copy(
-                        lastDestinationLabel = packet.label,
-                        lastLatitude = packet.latitude,
-                        lastLongitude = packet.longitude,
-                        lastUpdatedEpochMs = System.currentTimeMillis(),
-                        lastStatusText = "Sent to Car Phone: ${packet.label}",
-                        pendingPacket = null
-                    )
-                }
-                Toast.makeText(
-                    this@ShareReceiverActivity,
-                    "Sent to Car Phone: ${packet.label}",
-                    Toast.LENGTH_SHORT
-                ).show()
-            } else {
-                NavRuntimeHub.update {
-                    it.copy(
-                        lastDestinationLabel = packet.label,
-                        lastLatitude = packet.latitude,
-                        lastLongitude = packet.longitude,
-                        lastUpdatedEpochMs = System.currentTimeMillis(),
-                        lastStatusText = "Queued (waiting for Bridge): ${packet.label}",
-                        pendingPacket = packet
-                    )
-                }
-                Toast.makeText(
-                    this@ShareReceiverActivity,
-                    "Bridge offline — queued '${packet.label}' for Car Phone",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
+            Toast.makeText(
+                this@ShareReceiverActivity,
+                message,
+                if (outcome?.sentImmediately == true) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
+            ).show()
             finish()
         }
     }

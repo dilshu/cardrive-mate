@@ -17,8 +17,10 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -27,8 +29,13 @@ import org.mdchub.cardrivemate.R
 import org.mdchub.cardrivemate.core.fusion.FusionCoordinator
 import org.mdchub.cardrivemate.core.transport.BridgeConnectionState
 import org.mdchub.cardrivemate.core.transport.BridgeController
+import org.mdchub.cardrivemate.core.transport.BridgePacket
+import org.mdchub.cardrivemate.core.transport.BridgeRuntimeHub
 import org.mdchub.cardrivemate.core.transport.BridgeStatus
 import org.mdchub.cardrivemate.data.preferences.DevicePreferences
+import org.mdchub.cardrivemate.data.preferences.DeviceRole
+import org.mdchub.cardrivemate.feature.navigation.CarNavLauncher
+import org.mdchub.cardrivemate.feature.navigation.NavRuntimeHub
 import org.mdchub.cardrivemate.feature.onboarding.PermissionChecker
 
 class CarBridgeService : Service() {
@@ -37,6 +44,7 @@ class CarBridgeService : Service() {
     private lateinit var preferences: DevicePreferences
     private lateinit var controller: BridgeController
     private lateinit var fusionCoordinator: FusionCoordinator
+    private var navJobs: MutableList<Job> = mutableListOf()
     private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -61,6 +69,7 @@ class CarBridgeService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 releaseLocks()
+                stopNavJobs()
                 fusionCoordinator.stop()
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 serviceScope.launch {
@@ -87,6 +96,7 @@ class CarBridgeService : Service() {
                     val settings = preferences.settingsFlow.first()
                     controller.start(settings)
                     fusionCoordinator.start(settings)
+                    startNavHandoffListeners(settings.role)
                 }
             }
         }
@@ -95,6 +105,7 @@ class CarBridgeService : Service() {
 
     override fun onDestroy() {
         releaseLocks()
+        stopNavJobs()
         fusionCoordinator.stop()
         kotlinx.coroutines.runBlocking {
             withTimeoutOrNull(800L) {
@@ -103,6 +114,41 @@ class CarBridgeService : Service() {
         }
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun startNavHandoffListeners(role: DeviceRole) {
+        stopNavJobs()
+        if (role == DeviceRole.CAR_DISPLAY) {
+            navJobs += serviceScope.launch {
+                BridgeRuntimeHub.incomingPackets
+                    .filterIsInstance<BridgePacket.NavDestination>()
+                    .collect { dest ->
+                        val navApp = preferences.settingsFlow.first().preferredNavApp
+                        CarNavLauncher.launch(applicationContext, dest, navApp)
+                    }
+            }
+        } else if (role == DeviceRole.HAND_PHONE) {
+            navJobs += serviceScope.launch {
+                BridgeRuntimeHub.status.collect { status ->
+                    if (status.connectionState == BridgeConnectionState.CONNECTED) {
+                        val pending = NavRuntimeHub.state.value.pendingPacket
+                        if (pending != null && BridgeRuntimeHub.sendPacket(pending)) {
+                            NavRuntimeHub.update {
+                                it.copy(
+                                    lastStatusText = "Sent queued destination: ${pending.label}",
+                                    pendingPacket = null
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopNavJobs() {
+        navJobs.forEach { it.cancel() }
+        navJobs.clear()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

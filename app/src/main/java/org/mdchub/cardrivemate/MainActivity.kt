@@ -3,6 +3,7 @@ package org.mdchub.cardrivemate
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,11 +16,15 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.mdchub.cardrivemate.core.fusion.FusionRuntimeHub
+import org.mdchub.cardrivemate.core.transport.BridgePacket
 import org.mdchub.cardrivemate.core.transport.BridgeRuntimeHub
 import org.mdchub.cardrivemate.data.preferences.AppSettings
 import org.mdchub.cardrivemate.data.preferences.DevicePreferences
 import org.mdchub.cardrivemate.data.preferences.PreferredNavApp
 import org.mdchub.cardrivemate.feature.home.BridgeHomeScreen
+import org.mdchub.cardrivemate.feature.navigation.CarNavLauncher
+import org.mdchub.cardrivemate.feature.navigation.NavHandoffDispatcher
+import org.mdchub.cardrivemate.feature.navigation.NavRuntimeHub
 import org.mdchub.cardrivemate.feature.onboarding.OnboardingScreen
 import org.mdchub.cardrivemate.service.CarBridgeService
 import org.mdchub.cardrivemate.ui.theme.CarDriveMateTheme
@@ -37,6 +42,7 @@ class MainActivity : ComponentActivity() {
             )
             val bridgeStatus by BridgeRuntimeHub.status.collectAsStateWithLifecycle()
             val fusionState by FusionRuntimeHub.state.collectAsStateWithLifecycle()
+            val navState by NavRuntimeHub.state.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
 
             CarDriveMateTheme {
@@ -60,6 +66,7 @@ class MainActivity : ComponentActivity() {
                         settings = settings,
                         bridgeStatus = bridgeStatus,
                         fusionState = fusionState,
+                        navState = navState,
                         onStartBridge = {
                             CarBridgeService.startBridge(applicationContext)
                         },
@@ -68,6 +75,26 @@ class MainActivity : ComponentActivity() {
                         },
                         onSendTestPing = {
                             CarBridgeService.sendTestPing(applicationContext)
+                        },
+                        onSendDestination = { rawQuery ->
+                            scope.launch {
+                                sendDestinationToCar(rawQuery)
+                            }
+                        },
+                        onRelaunchLastNav = {
+                            val currentNav = NavRuntimeHub.state.value
+                            if (currentNav.lastDestinationLabel.isNotBlank()) {
+                                CarNavLauncher.launch(
+                                    applicationContext,
+                                    BridgePacket.NavDestination(
+                                        latitude = currentNav.lastLatitude,
+                                        longitude = currentNav.lastLongitude,
+                                        label = currentNav.lastDestinationLabel,
+                                        autoStart = true
+                                    ),
+                                    settings.preferredNavApp
+                                )
+                            }
                         },
                         onLaunchPreferredNav = {
                             launchPreferredNavApp(settings.preferredNavApp)
@@ -124,6 +151,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private suspend fun sendDestinationToCar(rawQuery: String) {
+        val outcome = NavHandoffDispatcher.resolveAndSend(rawQuery) ?: return
+        Toast.makeText(
+            this,
+            if (outcome.sentImmediately) {
+                "Sent to ZmBIZI Z2: ${outcome.label}"
+            } else {
+                "Bridge offline — queued ${outcome.label}"
+            },
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun launchPreferredNavApp(navApp: PreferredNavApp) {
