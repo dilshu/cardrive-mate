@@ -13,10 +13,31 @@ android {
         applicationId = "org.mdchub.cardrivemate"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-alpha1"
+        val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = ciRunNumber
+        versionName = "1.0.$ciRunNumber"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    val releaseKeystoreFile = rootProject.file("keystore.p12")
+    val keystorePass = System.getenv("SIGNING_KEYSTORE_PASSWORD")
+    val keyAliasEnv = System.getenv("SIGNING_KEY_ALIAS")
+    val keyPass = System.getenv("SIGNING_KEY_PASSWORD")
+    val hasReleaseKeystore = releaseKeystoreFile.exists() &&
+        !keystorePass.isNullOrBlank() &&
+        !keyAliasEnv.isNullOrBlank() &&
+        !keyPass.isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = keystorePass
+                keyAlias = keyAliasEnv
+                keyPassword = keyPass
+            }
+        }
     }
 
     flavorDimensions += "securityMode"
@@ -38,6 +59,11 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
