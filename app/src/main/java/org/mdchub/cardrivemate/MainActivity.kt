@@ -12,10 +12,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import org.mdchub.cardrivemate.core.transport.BridgeRuntimeHub
 import org.mdchub.cardrivemate.data.preferences.AppSettings
 import org.mdchub.cardrivemate.data.preferences.DevicePreferences
-import org.mdchub.cardrivemate.feature.home.Phase1ReadyScreen
+import org.mdchub.cardrivemate.feature.home.BridgeHomeScreen
 import org.mdchub.cardrivemate.feature.onboarding.OnboardingScreen
+import org.mdchub.cardrivemate.service.CarBridgeService
 import org.mdchub.cardrivemate.ui.theme.CarDriveMateTheme
 
 class MainActivity : ComponentActivity() {
@@ -29,6 +31,7 @@ class MainActivity : ComponentActivity() {
             val settings by preferences.settingsFlow.collectAsStateWithLifecycle(
                 initialValue = AppSettings()
             )
+            val bridgeStatus by BridgeRuntimeHub.status.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
 
             CarDriveMateTheme {
@@ -48,8 +51,42 @@ class MainActivity : ComponentActivity() {
                         modifier = safeModifier
                     )
                 } else {
-                    Phase1ReadyScreen(
+                    BridgeHomeScreen(
                         settings = settings,
+                        bridgeStatus = bridgeStatus,
+                        onStartBridge = {
+                            CarBridgeService.startBridge(applicationContext)
+                        },
+                        onStopBridge = {
+                            CarBridgeService.stopBridge(applicationContext)
+                        },
+                        onSendTestPing = {
+                            CarBridgeService.sendTestPing(applicationContext)
+                        },
+                        onTransportPrefSelected = { pref ->
+                            scope.launch {
+                                preferences.setTransportPreference(pref)
+                                if (bridgeStatus.isServiceRunning) {
+                                    CarBridgeService.startBridge(applicationContext)
+                                }
+                            }
+                        },
+                        onSelectPairedBluetooth = { device ->
+                            scope.launch {
+                                preferences.setPairedBluetoothDevice(device.name, device.address)
+                                if (bridgeStatus.isServiceRunning) {
+                                    CarBridgeService.startBridge(applicationContext)
+                                }
+                            }
+                        },
+                        onSaveManualHostIp = { ip ->
+                            scope.launch {
+                                preferences.setManualHostIp(ip)
+                                if (bridgeStatus.isServiceRunning) {
+                                    CarBridgeService.startBridge(applicationContext)
+                                }
+                            }
+                        },
                         onNavAppSelected = { app ->
                             scope.launch { preferences.setPreferredNavApp(app) }
                         },
@@ -63,6 +100,9 @@ class MainActivity : ComponentActivity() {
                             scope.launch { preferences.setMockGpsEnabled(enabled) }
                         },
                         onReopenWizard = {
+                            if (bridgeStatus.isServiceRunning) {
+                                CarBridgeService.stopBridge(applicationContext)
+                            }
                             scope.launch { preferences.setOnboardingComplete(false) }
                         },
                         modifier = safeModifier

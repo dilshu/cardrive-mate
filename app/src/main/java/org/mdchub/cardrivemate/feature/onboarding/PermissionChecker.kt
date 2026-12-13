@@ -183,6 +183,14 @@ object PermissionChecker {
     fun hasPermission(context: Context, permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
+    fun hasBluetoothConnect(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            hasPermission(context, Manifest.permission.BLUETOOTH_CONNECT)
+
+    fun hasBluetoothScan(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            hasPermission(context, Manifest.permission.BLUETOOTH_SCAN)
+
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
         return powerManager.isIgnoringBatteryOptimizations(context.packageName)
@@ -235,11 +243,32 @@ object PermissionChecker {
     fun buildDeveloperSettingsIntent(): Intent =
         Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
 
-    fun buildHonorAppLaunchOrBatteryIntent(): Intent =
+    fun buildHonorBatteryIntentCandidates(): List<Intent> = listOf(
+        Intent().apply {
+            component = ComponentName(
+                "com.hihonor.systemmanager",
+                "com.hihonor.systemmanager.appcontrol.activity.StartupAppControlActivity"
+            )
+        },
+        Intent().apply {
+            component = ComponentName(
+                "com.hihonor.systemmanager",
+                "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
+            )
+        },
+        Intent().apply {
+            component = ComponentName(
+                "com.huawei.systemmanager",
+                "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"
+            )
+        },
         Intent().apply {
             component = ComponentName(
                 "com.huawei.systemmanager",
                 "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
             )
-        }
+        },
+        Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
+        Intent(Settings.ACTION_SETTINGS)
+    )
 }
