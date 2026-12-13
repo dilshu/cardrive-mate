@@ -78,7 +78,28 @@ class MainActivity : ComponentActivity() {
                         },
                         onSendDestination = { rawQuery ->
                             scope.launch {
-                                sendDestinationToCar(rawQuery)
+                                sendDestinationToCar(rawQuery, settings.avoidTolls)
+                            }
+                        },
+                        onStopCarNav = {
+                            val stopped = NavHandoffDispatcher.sendStopNavigation()
+                            Toast.makeText(
+                                applicationContext,
+                                if (stopped) "Sent Stop Navigation to ZmBIZI Z2" else "Bridge not connected",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onToggleAvoidTolls = { avoid ->
+                            scope.launch {
+                                preferences.setAvoidTolls(avoid)
+                                val rerouted = NavHandoffDispatcher.rerouteActiveDestination(avoid)
+                                if (rerouted) {
+                                    Toast.makeText(
+                                        applicationContext,
+                                        if (avoid) "Re-routing without Tolls (FASTag OFF)" else "Re-routing with Tolls allowed",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             }
                         },
                         onRelaunchLastNav = {
@@ -90,7 +111,8 @@ class MainActivity : ComponentActivity() {
                                         latitude = currentNav.lastLatitude,
                                         longitude = currentNav.lastLongitude,
                                         label = currentNav.lastDestinationLabel,
-                                        autoStart = true
+                                        autoStart = true,
+                                        avoidTolls = currentNav.lastAvoidTolls
                                     ),
                                     settings.preferredNavApp
                                 )
@@ -153,8 +175,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun sendDestinationToCar(rawQuery: String) {
-        val outcome = NavHandoffDispatcher.resolveAndSend(rawQuery) ?: return
+    private suspend fun sendDestinationToCar(rawQuery: String, avoidTolls: Boolean) {
+        val outcome = NavHandoffDispatcher.resolveAndSend(rawQuery, avoidTolls) ?: return
         Toast.makeText(
             this,
             if (outcome.sentImmediately) {

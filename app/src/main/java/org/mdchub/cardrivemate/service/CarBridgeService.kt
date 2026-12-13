@@ -127,6 +127,15 @@ class CarBridgeService : Service() {
                         CarNavLauncher.launch(applicationContext, dest, navApp)
                     }
             }
+            navJobs += serviceScope.launch {
+                BridgeRuntimeHub.incomingPackets
+                    .filterIsInstance<BridgePacket.NavControl>()
+                    .collect { ctrl ->
+                        if (ctrl.action == "STOP") {
+                            CarNavLauncher.stopNavigation(applicationContext)
+                        }
+                    }
+            }
         } else if (role == DeviceRole.HAND_PHONE) {
             navJobs += serviceScope.launch {
                 BridgeRuntimeHub.status.collect { status ->
