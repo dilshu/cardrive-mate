@@ -5,8 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
+import org.mdchub.cardrivemate.MainActivity
 import org.mdchub.cardrivemate.core.transport.BridgePacket
 import org.mdchub.cardrivemate.data.preferences.PreferredNavApp
+import org.mdchub.cardrivemate.feature.calls.CarDriveNotificationListener
+import java.util.Locale
 
 object CarNavLauncher {
 
@@ -23,13 +26,20 @@ object CarNavLauncher {
         }.isSuccess
 
         if (launchedPrimary) {
+            val coordsText = if (destination.hasCoordinates()) {
+                String.format(Locale.US, " (%.4f, %.4f)", destination.latitude, destination.longitude)
+            } else {
+                ""
+            }
+            val tollTag = if (destination.avoidTolls) " [No Tolls]" else ""
             NavRuntimeHub.update {
                 it.copy(
                     lastDestinationLabel = destination.label,
                     lastLatitude = destination.latitude,
                     lastLongitude = destination.longitude,
+                    lastAvoidTolls = destination.avoidTolls,
                     lastUpdatedEpochMs = System.currentTimeMillis(),
-                    lastStatusText = "Opened ${preferredNavApp.label}: ${destination.label}"
+                    lastStatusText = "Opened ${preferredNavApp.label}: ${destination.label}$coordsText$tollTag"
                 )
             }
             return true
@@ -65,6 +75,29 @@ object CarNavLauncher {
         return launchedFallback
     }
 
+    fun stopNavigation(context: Context): Boolean {
+        val exitedMaps = CarDriveNotificationListener.tryExitGoogleMapsNavigation()
+        val bringAppForward = Intent(context, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        }
+        runCatching { context.startActivity(bringAppForward) }
+
+        NavRuntimeHub.update {
+            it.copy(
+                lastStatusText = if (exitedMaps) {
+                    "Exited Google Maps navigation (from Hand Phone)"
+                } else {
+                    "Returned to CarDrive (tap Notification Access in Wizard to also exit Maps route)"
+                }
+            )
+        }
+        return exitedMaps
+    }
+
     fun buildUriString(
         destination: BridgePacket.NavDestination,
         preferredNavApp: PreferredNavApp,
@@ -77,14 +110,16 @@ object CarNavLauncher {
 
         return when (preferredNavApp) {
             PreferredNavApp.GOOGLE_MAPS -> {
+                val avoidNavParam = if (destination.avoidTolls) "&avoid=t" else ""
                 if (hasCoords) {
                     if (destination.autoStart) {
-                        "google.navigation:q=$lat,$lng&mode=d"
+                        "google.navigation:q=$lat,$lng&mode=d$avoidNavParam"
                     } else {
-                        "https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving"
+                        val avoidDirParam = if (destination.avoidTolls) "&avoid=tolls" else ""
+                        "https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving$avoidDirParam"
                     }
                 } else {
-                    "google.navigation:q=$encodedLabel&mode=d"
+                    "google.navigation:q=$encodedLabel&mode=d$avoidNavParam"
                 }
             }
             PreferredNavApp.TWOGIS -> {
