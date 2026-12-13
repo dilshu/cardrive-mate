@@ -235,11 +235,32 @@ object PermissionChecker {
     fun buildDeveloperSettingsIntent(): Intent =
         Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
 
-    fun buildHonorAppLaunchOrBatteryIntent(): Intent =
+    fun buildHonorBatteryIntentCandidates(): List<Intent> = listOf(
+        Intent().apply {
+            component = ComponentName(
+                "com.hihonor.systemmanager",
+                "com.hihonor.systemmanager.appcontrol.activity.StartupAppControlActivity"
+            )
+        },
+        Intent().apply {
+            component = ComponentName(
+                "com.hihonor.systemmanager",
+                "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
+            )
+        },
+        Intent().apply {
+            component = ComponentName(
+                "com.huawei.systemmanager",
+                "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"
+            )
+        },
         Intent().apply {
             component = ComponentName(
                 "com.huawei.systemmanager",
                 "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
             )
-        }
+        },
+        Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
+        Intent(Settings.ACTION_SETTINGS)
+    )
 }

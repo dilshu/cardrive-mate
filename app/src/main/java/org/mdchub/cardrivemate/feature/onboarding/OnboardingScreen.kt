@@ -429,12 +429,21 @@ private fun handlePermissionAction(
             )
         }
         PermissionActionType.HONOR_APP_LAUNCH_GUIDE -> {
-            launchSafely(
+            launchFirstAvailable(
                 context,
-                PermissionChecker.buildHonorAppLaunchOrBatteryIntent(),
-                PermissionChecker.buildAppSettingsIntent(context)
+                PermissionChecker.buildHonorBatteryIntentCandidates()
             )
         }
+    }
+}
+
+private fun launchFirstAvailable(context: Context, candidates: List<Intent>) {
+    for (intent in candidates) {
+        val launched = runCatching {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }.isSuccess
+        if (launched) return
     }
 }
 
