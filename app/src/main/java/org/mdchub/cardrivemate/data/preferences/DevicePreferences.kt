@@ -48,7 +48,8 @@ data class AppSettings(
     val transportPreference: TransportPreference = TransportPreference.AUTO,
     val pairedBluetoothName: String = "",
     val pairedBluetoothAddress: String = "",
-    val manualHostIp: String = ""
+    val manualHostIp: String = "",
+    val avoidTolls: Boolean = false
 )
 
 class DevicePreferences(private val context: Context) {
@@ -64,6 +65,7 @@ class DevicePreferences(private val context: Context) {
         val BT_NAME = stringPreferencesKey("paired_bt_name")
         val BT_ADDRESS = stringPreferencesKey("paired_bt_address")
         val MANUAL_HOST_IP = stringPreferencesKey("manual_host_ip")
+        val AVOID_TOLLS = booleanPreferencesKey("avoid_tolls")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -83,7 +85,8 @@ class DevicePreferences(private val context: Context) {
             } ?: TransportPreference.AUTO,
             pairedBluetoothName = prefs[Keys.BT_NAME] ?: "",
             pairedBluetoothAddress = prefs[Keys.BT_ADDRESS] ?: "",
-            manualHostIp = prefs[Keys.MANUAL_HOST_IP] ?: ""
+            manualHostIp = prefs[Keys.MANUAL_HOST_IP] ?: "",
+            avoidTolls = prefs[Keys.AVOID_TOLLS] ?: false
         )
     }
 
@@ -139,6 +142,12 @@ class DevicePreferences(private val context: Context) {
     suspend fun setManualHostIp(ip: String) {
         context.dataStore.edit { prefs ->
             prefs[Keys.MANUAL_HOST_IP] = ip.trim()
+        }
+    }
+
+    suspend fun setAvoidTolls(avoidTolls: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.AVOID_TOLLS] = avoidTolls
         }
     }
 }

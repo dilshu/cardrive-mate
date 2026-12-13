@@ -10,6 +10,7 @@ data class NavUiState(
     val lastDestinationLabel: String = "",
     val lastLatitude: Double = 0.0,
     val lastLongitude: Double = 0.0,
+    val lastAvoidTolls: Boolean = false,
     val lastUpdatedEpochMs: Long = 0L,
     val lastStatusText: String = "No destination sent/received yet",
     val pendingPacket: BridgePacket.NavDestination? = null

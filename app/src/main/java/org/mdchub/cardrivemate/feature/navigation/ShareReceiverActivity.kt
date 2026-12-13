@@ -5,7 +5,9 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import org.mdchub.cardrivemate.data.preferences.DevicePreferences
 
 /**
  * Receives shared destinations from Google Maps, WhatsApp, or browser on Honor X7
@@ -24,7 +26,8 @@ class ShareReceiverActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            val outcome = NavHandoffDispatcher.resolveAndSend(sharedText)
+            val avoidTolls = DevicePreferences(applicationContext).settingsFlow.first().avoidTolls
+            val outcome = NavHandoffDispatcher.resolveAndSend(sharedText, avoidTolls)
             val message = when {
                 outcome == null -> "Could not read destination"
                 outcome.sentImmediately -> "Sent to Car Phone: ${outcome.label}"

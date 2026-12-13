@@ -111,7 +111,15 @@ sealed interface BridgePacket {
         val latitude: Double,
         val longitude: Double,
         val label: String,
-        val autoStart: Boolean
+        val autoStart: Boolean,
+        val avoidTolls: Boolean = false
+    ) : BridgePacket
+
+    @Serializable
+    @SerialName("nav_control")
+    data class NavControl(
+        val action: String,
+        val avoidTolls: Boolean = false
     ) : BridgePacket
 
     @Serializable

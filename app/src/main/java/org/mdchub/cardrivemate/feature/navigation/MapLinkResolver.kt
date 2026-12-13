@@ -171,11 +171,19 @@ object MapLinkResolver {
                         return currentUrl
                     }
                 } else {
-                    val body = runCatching { res.body?.string() }.getOrNull().orEmpty()
-                    val embeddedUrl = urlRegex.findAll(body)
+                    val rawBody = runCatching { res.body?.string() }.getOrNull().orEmpty()
+                    val unescapedBody = rawBody
+                        .replace("\\u0026", "&")
+                        .replace("\\u003d", "=")
+                        .replace("\\/", "/")
+                    val embeddedUrl = urlRegex.findAll(unescapedBody)
                         .map { it.value.trimEnd('"', '\'', '>', ')') }
                         .firstOrNull { parseUrlCoordinates(it) != null }
                     if (embeddedUrl != null) return embeddedUrl
+                    if (parseUrlCoordinates(unescapedBody) != null) {
+                        val inline = parseUrlCoordinates(unescapedBody)!!
+                        return "$currentUrl?q=${inline.latitude},${inline.longitude}"
+                    }
                     return currentUrl
                 }
             }

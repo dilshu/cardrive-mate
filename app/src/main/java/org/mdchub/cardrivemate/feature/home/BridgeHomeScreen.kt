@@ -82,6 +82,8 @@ fun BridgeHomeScreen(
     onStopBridge: () -> Unit,
     onSendTestPing: () -> Unit,
     onSendDestination: (String) -> Unit,
+    onStopCarNav: () -> Unit,
+    onToggleAvoidTolls: (Boolean) -> Unit,
     onRelaunchLastNav: () -> Unit,
     onLaunchPreferredNav: () -> Unit,
     onTransportPrefSelected: (TransportPreference) -> Unit,
@@ -267,6 +269,7 @@ fun BridgeHomeScreen(
 
             // Hand Phone Quick Destination Handoff Card (Honor X7 -> ZmBIZI Z2)
             if (settings.role == DeviceRole.HAND_PHONE) {
+                val bridgeConnected = bridgeStatus.connectionState == BridgeConnectionState.CONNECTED
                 item {
                     Card(
                         shape = RoundedCornerShape(14.dp),
@@ -285,12 +288,12 @@ fun BridgeHomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Send Destination to Car Phone",
+                                    text = "Car Navigation Control (ZmBIZI Z2)",
                                     style = MaterialTheme.typography.titleMedium
                                 )
                             }
                             Text(
-                                text = "Tip: In Google Maps or WhatsApp, tap Share -> Send to CarDrive, or enter a place/link below:",
+                                text = "In Google Maps / WhatsApp tap Share -> Send to CarDrive, or enter a place/link below:",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             OutlinedTextField(
@@ -300,22 +303,47 @@ fun BridgeHomeScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Button(
-                                onClick = {
-                                    val query = destinationInput.trim()
-                                    if (query.isNotEmpty()) {
-                                        onSendDestination(query)
-                                    }
-                                },
-                                enabled = destinationInput.isNotBlank(),
+                            ToggleRow(
+                                title = "Avoid Tolls (No FASTag / Salik)",
+                                subtitle = "Toggle mid-trip to re-route Google Maps without toll roads",
+                                checked = settings.avoidTolls,
+                                onCheckedChange = onToggleAvoidTolls
+                            )
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = BrandColors.Mint,
-                                    contentColor = BrandColors.Obsidian
-                                ),
-                                shape = RoundedCornerShape(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Start Navigation on ZmBIZI Z2", fontWeight = FontWeight.Bold)
+                                Button(
+                                    onClick = {
+                                        val query = destinationInput.trim()
+                                        if (query.isNotEmpty()) {
+                                            onSendDestination(query)
+                                        }
+                                    },
+                                    enabled = destinationInput.isNotBlank(),
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = BrandColors.Mint,
+                                        contentColor = BrandColors.Obsidian
+                                    ),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Start Nav", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = onStopCarNav,
+                                    enabled = bridgeConnected,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (bridgeConnected) BrandColors.CoralRed else BrandColors.BorderSubtle
+                                    ),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Stop Car Nav",
+                                        color = if (bridgeConnected) BrandColors.CoralRed else BrandColors.TextMuted
+                                    )
+                                }
                             }
                             Text(
                                 text = navState.lastStatusText,

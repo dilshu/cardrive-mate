@@ -162,6 +162,15 @@ object PermissionChecker {
                 actionType = PermissionActionType.OVERLAY_SETTINGS
             )
 
+            items += PermissionRequirement(
+                id = "car_notif_listener",
+                title = "Notification Access (Remote Exit Maps)",
+                description = "Optional: lets Honor X7's Stop Car Navigation button cleanly exit active Google Maps route.",
+                isGranted = isNotificationListenerEnabled(context),
+                isRequired = false,
+                actionType = PermissionActionType.NOTIFICATION_LISTENER_SETTINGS
+            )
+
             if (BuildConfig.MOCK_LOCATION_ENABLED && mockGpsEnabled) {
                 items += PermissionRequirement(
                     id = "mock_location_app",
