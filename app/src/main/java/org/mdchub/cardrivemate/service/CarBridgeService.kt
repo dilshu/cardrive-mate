@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.mdchub.cardrivemate.MainActivity
 import org.mdchub.cardrivemate.R
+import org.mdchub.cardrivemate.core.fusion.FusionCoordinator
 import org.mdchub.cardrivemate.core.transport.BridgeConnectionState
 import org.mdchub.cardrivemate.core.transport.BridgeController
 import org.mdchub.cardrivemate.core.transport.BridgeStatus
@@ -35,6 +36,7 @@ class CarBridgeService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var preferences: DevicePreferences
     private lateinit var controller: BridgeController
+    private lateinit var fusionCoordinator: FusionCoordinator
     private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -49,12 +51,17 @@ class CarBridgeService : Service() {
                 updateNotification(status)
             }
         )
+        fusionCoordinator = FusionCoordinator(
+            context = applicationContext,
+            scope = serviceScope
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
                 releaseLocks()
+                fusionCoordinator.stop()
                 serviceScope.launch {
                     controller.stop()
                     stopSelf()
@@ -65,12 +72,18 @@ class CarBridgeService : Service() {
                 controller.sendTestPing()
                 return START_STICKY
             }
+            ACTION_SYNC_MOCK_GPS -> {
+                val enabled = intent.getBooleanExtra(EXTRA_MOCK_GPS_ENABLED, false)
+                fusionCoordinator.setMockGpsEnabled(enabled)
+                return START_STICKY
+            }
             else -> {
                 startInForeground()
                 acquireLocks()
                 serviceScope.launch {
                     val settings = preferences.settingsFlow.first()
                     controller.start(settings)
+                    fusionCoordinator.start(settings)
                 }
             }
         }
@@ -79,6 +92,7 @@ class CarBridgeService : Service() {
 
     override fun onDestroy() {
         releaseLocks()
+        fusionCoordinator.stop()
         kotlinx.coroutines.runBlocking {
             withTimeoutOrNull(800L) {
                 controller.stop()
@@ -196,6 +210,8 @@ class CarBridgeService : Service() {
         const val ACTION_START = "org.mdchub.cardrivemate.action.START_BRIDGE"
         const val ACTION_STOP = "org.mdchub.cardrivemate.action.STOP_BRIDGE"
         const val ACTION_TEST_PING = "org.mdchub.cardrivemate.action.TEST_PING"
+        const val ACTION_SYNC_MOCK_GPS = "org.mdchub.cardrivemate.action.SYNC_MOCK_GPS"
+        const val EXTRA_MOCK_GPS_ENABLED = "extra_mock_gps_enabled"
 
         fun startBridge(context: Context) {
             val intent = Intent(context, CarBridgeService::class.java).apply {
@@ -214,6 +230,14 @@ class CarBridgeService : Service() {
         fun sendTestPing(context: Context) {
             val intent = Intent(context, CarBridgeService::class.java).apply {
                 action = ACTION_TEST_PING
+            }
+            context.startService(intent)
+        }
+
+        fun syncMockGps(context: Context, enabled: Boolean) {
+            val intent = Intent(context, CarBridgeService::class.java).apply {
+                action = ACTION_SYNC_MOCK_GPS
+                putExtra(EXTRA_MOCK_GPS_ENABLED, enabled)
             }
             context.startService(intent)
         }
