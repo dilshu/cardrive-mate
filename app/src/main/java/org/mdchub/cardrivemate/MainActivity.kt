@@ -21,6 +21,7 @@ import org.mdchub.cardrivemate.core.transport.BridgeRuntimeHub
 import org.mdchub.cardrivemate.data.preferences.AppSettings
 import org.mdchub.cardrivemate.data.preferences.DevicePreferences
 import org.mdchub.cardrivemate.data.preferences.PreferredNavApp
+import org.mdchub.cardrivemate.feature.calls.CallRuntimeHub
 import org.mdchub.cardrivemate.feature.home.BridgeHomeScreen
 import org.mdchub.cardrivemate.feature.navigation.CarNavLauncher
 import org.mdchub.cardrivemate.feature.navigation.NavHandoffDispatcher
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
             val bridgeStatus by BridgeRuntimeHub.status.collectAsStateWithLifecycle()
             val fusionState by FusionRuntimeHub.state.collectAsStateWithLifecycle()
             val navState by NavRuntimeHub.state.collectAsStateWithLifecycle()
+            val callState by CallRuntimeHub.state.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
 
             CarDriveMateTheme {
@@ -67,6 +69,7 @@ class MainActivity : ComponentActivity() {
                         bridgeStatus = bridgeStatus,
                         fusionState = fusionState,
                         navState = navState,
+                        callState = callState,
                         onStartBridge = {
                             CarBridgeService.startBridge(applicationContext)
                         },
@@ -75,6 +78,17 @@ class MainActivity : ComponentActivity() {
                         },
                         onSendTestPing = {
                             CarBridgeService.sendTestPing(applicationContext)
+                        },
+                        onTestCallBanner = {
+                            if (bridgeStatus.isServiceRunning) {
+                                CarBridgeService.sendTestCall(applicationContext)
+                            } else {
+                                Toast.makeText(
+                                    applicationContext,
+                                    "Tap Start Bridge first to preview call banner",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         },
                         onSendDestination = { rawQuery ->
                             scope.launch {
