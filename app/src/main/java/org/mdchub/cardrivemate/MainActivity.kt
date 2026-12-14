@@ -105,17 +105,19 @@ class MainActivity : ComponentActivity() {
                         onRelaunchLastNav = {
                             val currentNav = NavRuntimeHub.state.value
                             if (currentNav.lastDestinationLabel.isNotBlank()) {
-                                CarNavLauncher.launch(
-                                    applicationContext,
-                                    BridgePacket.NavDestination(
-                                        latitude = currentNav.lastLatitude,
-                                        longitude = currentNav.lastLongitude,
-                                        label = currentNav.lastDestinationLabel,
-                                        autoStart = true,
-                                        avoidTolls = currentNav.lastAvoidTolls
-                                    ),
-                                    settings.preferredNavApp
-                                )
+                                scope.launch {
+                                    CarNavLauncher.launch(
+                                        applicationContext,
+                                        BridgePacket.NavDestination(
+                                            latitude = currentNav.lastLatitude,
+                                            longitude = currentNav.lastLongitude,
+                                            label = currentNav.lastDestinationLabel,
+                                            autoStart = true,
+                                            avoidTolls = currentNav.lastAvoidTolls
+                                        ),
+                                        settings.preferredNavApp
+                                    )
+                                }
                             }
                         },
                         onLaunchPreferredNav = {

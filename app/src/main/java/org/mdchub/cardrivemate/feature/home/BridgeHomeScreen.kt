@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,7 +47,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +58,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.mdchub.cardrivemate.BuildConfig
 import org.mdchub.cardrivemate.core.fusion.FusionMode
 import org.mdchub.cardrivemate.core.fusion.FusionUiState
@@ -69,6 +75,7 @@ import org.mdchub.cardrivemate.data.preferences.AppSettings
 import org.mdchub.cardrivemate.data.preferences.DeviceRole
 import org.mdchub.cardrivemate.data.preferences.PreferredNavApp
 import org.mdchub.cardrivemate.feature.navigation.NavUiState
+import org.mdchub.cardrivemate.feature.onboarding.PermissionChecker
 import org.mdchub.cardrivemate.ui.theme.BrandColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -97,6 +104,18 @@ fun BridgeHomeScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val hasNotifAccess = remember(resumeTick) {
+        PermissionChecker.isNotificationListenerEnabled(context)
+    }
     var showBtDialog by remember { mutableStateOf(false) }
     var bondedDevices by remember { mutableStateOf<List<PairedBluetoothDevice>>(emptyList()) }
     var manualIpDraft by remember(settings.manualHostIp) { mutableStateOf(settings.manualHostIp) }
@@ -147,6 +166,54 @@ fun BridgeHomeScreen(
             }
 
             // Live Bridge Connection Card
+            if (settings.role == DeviceRole.CAR_DISPLAY && !hasNotifAccess) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = BrandColors.Slate),
+                        border = BorderStroke(1.5.dp, BrandColors.Amber)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Warning,
+                                contentDescription = null,
+                                tint = BrandColors.Amber
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Enable Auto-Exit Maps",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = "Allow Notification Access on ZmBIZI Z2 so Stop Nav & Avoid Tolls work without the Google Maps Cancel countdown.",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            PermissionChecker.buildNotificationListenerIntent()
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                },
+                                border = BorderStroke(1.dp, BrandColors.Amber)
+                            ) {
+                                Text("Enable", color = BrandColors.Amber)
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 val isConnected = bridgeStatus.connectionState == BridgeConnectionState.CONNECTED
                 val accent = when (bridgeStatus.connectionState) {
