@@ -1,5 +1,6 @@
 package org.mdchub.cardrivemate.feature.home
 
+import android.Manifest
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,7 +48,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +59,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.mdchub.cardrivemate.BuildConfig
 import org.mdchub.cardrivemate.core.fusion.FusionMode
 import org.mdchub.cardrivemate.core.fusion.FusionUiState
@@ -68,7 +75,9 @@ import org.mdchub.cardrivemate.core.transport.TransportType
 import org.mdchub.cardrivemate.data.preferences.AppSettings
 import org.mdchub.cardrivemate.data.preferences.DeviceRole
 import org.mdchub.cardrivemate.data.preferences.PreferredNavApp
+import org.mdchub.cardrivemate.feature.calls.CallUiState
 import org.mdchub.cardrivemate.feature.navigation.NavUiState
+import org.mdchub.cardrivemate.feature.onboarding.PermissionChecker
 import org.mdchub.cardrivemate.ui.theme.BrandColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -78,9 +87,11 @@ fun BridgeHomeScreen(
     bridgeStatus: BridgeStatus,
     fusionState: FusionUiState,
     navState: NavUiState,
+    callState: CallUiState,
     onStartBridge: () -> Unit,
     onStopBridge: () -> Unit,
     onSendTestPing: () -> Unit,
+    onTestCallBanner: () -> Unit,
     onSendDestination: (String) -> Unit,
     onStopCarNav: () -> Unit,
     onToggleAvoidTolls: (Boolean) -> Unit,
@@ -97,6 +108,25 @@ fun BridgeHomeScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val hasNotifAccess = remember(resumeTick) {
+        PermissionChecker.isNotificationListenerEnabled(context)
+    }
+    val hasOverlayPerm = remember(resumeTick) {
+        Settings.canDrawOverlays(context)
+    }
+    val hasGsmPerms = remember(resumeTick) {
+        PermissionChecker.hasPermission(context, Manifest.permission.READ_PHONE_STATE) &&
+            PermissionChecker.hasPermission(context, Manifest.permission.READ_CONTACTS)
+    }
     var showBtDialog by remember { mutableStateOf(false) }
     var bondedDevices by remember { mutableStateOf<List<PairedBluetoothDevice>>(emptyList()) }
     var manualIpDraft by remember(settings.manualHostIp) { mutableStateOf(settings.manualHostIp) }
@@ -119,7 +149,7 @@ fun BridgeHomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "CARDRIVE MATE • PHASE 4 NAV HANDOFF",
+                            text = "CARDRIVE MATE • PHASE 5 CALLS + NAV",
                             style = MaterialTheme.typography.labelMedium
                         )
                         Text(
@@ -143,6 +173,74 @@ fun BridgeHomeScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Wizard", color = BrandColors.TextPrimary)
                     }
+                }
+            }
+
+            if (settings.role == DeviceRole.CAR_DISPLAY && !hasNotifAccess) {
+                item {
+                    PermissionReminderCard(
+                        title = "Enable Auto-Exit Maps",
+                        body = "Allow Notification Access on ZmBIZI Z2 so Stop Nav & Avoid Tolls work without the Google Maps Cancel countdown.",
+                        onEnableClick = {
+                            runCatching {
+                                context.startActivity(
+                                    PermissionChecker.buildNotificationListenerIntent()
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (settings.role == DeviceRole.CAR_DISPLAY && !hasOverlayPerm) {
+                item {
+                    PermissionReminderCard(
+                        title = "Allow Display Over Other Apps",
+                        body = "Enable Overlay permission on ZmBIZI Z2 so incoming GSM & WhatsApp caller banners float above active Maps.",
+                        onEnableClick = {
+                            runCatching {
+                                context.startActivity(
+                                    PermissionChecker.buildOverlaySettingsIntent(context)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (settings.role == DeviceRole.HAND_PHONE && settings.mirrorWhatsappCalls && !hasNotifAccess) {
+                item {
+                    PermissionReminderCard(
+                        title = "Enable WhatsApp Call Mirroring",
+                        body = "Allow Notification Access on Honor X7 so incoming WhatsApp & Business caller names appear on ZmBIZI Z2.",
+                        onEnableClick = {
+                            runCatching {
+                                context.startActivity(
+                                    PermissionChecker.buildNotificationListenerIntent()
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (settings.role == DeviceRole.HAND_PHONE && settings.mirrorGsmCalls && !hasGsmPerms) {
+                item {
+                    PermissionReminderCard(
+                        title = "Allow Phone & Contacts Access",
+                        body = "Grant Phone and Contacts permissions on Honor X7 so SIM caller names show on ZmBIZI Z2.",
+                        onEnableClick = {
+                            runCatching {
+                                context.startActivity(
+                                    PermissionChecker.buildAppSettingsIntent(context)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    )
                 }
             }
 
@@ -656,16 +754,42 @@ fun BridgeHomeScreen(
                         }
                         ToggleRow(
                             title = "GSM SIM Calls",
-                            subtitle = "Show caller name & number on ZmBIZI Z2 (Phase 5)",
+                            subtitle = "Resolves Honor X7 contact name locally -> shows banner on ZmBIZI Z2",
                             checked = settings.mirrorGsmCalls,
                             onCheckedChange = onToggleGsmCalls
                         )
                         ToggleRow(
                             title = "WhatsApp / Business Calls",
-                            subtitle = "Mirror WhatsApp incoming caller name (Phase 5)",
+                            subtitle = "Detects incoming WhatsApp call alerts -> shows banner on ZmBIZI Z2",
                             checked = settings.mirrorWhatsappCalls,
                             onCheckedChange = onToggleWhatsappCalls
                         )
+                        Text(
+                            text = callState.lastStatusText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BrandColors.TextMuted
+                        )
+                        val canTestCall = (settings.role == DeviceRole.CAR_DISPLAY && bridgeStatus.isServiceRunning) ||
+                            (settings.role == DeviceRole.HAND_PHONE && bridgeStatus.connectionState == BridgeConnectionState.CONNECTED)
+                        OutlinedButton(
+                            onClick = onTestCallBanner,
+                            enabled = canTestCall,
+                            modifier = Modifier.fillMaxWidth(),
+                            border = BorderStroke(
+                                1.dp,
+                                if (canTestCall) BrandColors.Mint else BrandColors.BorderSubtle
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (settings.role == DeviceRole.HAND_PHONE) {
+                                    "Send Test Call to ZmBIZI Z2"
+                                } else {
+                                    "Preview Floating Caller Banner"
+                                },
+                                color = if (canTestCall) BrandColors.Mint else BrandColors.TextMuted
+                            )
+                        }
                     }
                 }
             }
@@ -734,6 +858,50 @@ fun BridgeHomeScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun PermissionReminderCard(
+    title: String,
+    body: String,
+    onEnableClick: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = BrandColors.Slate),
+        border = BorderStroke(1.5.dp, BrandColors.Amber)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Warning,
+                contentDescription = null,
+                tint = BrandColors.Amber
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = onEnableClick,
+                border = BorderStroke(1.dp, BrandColors.Amber)
+            ) {
+                Text("Enable", color = BrandColors.Amber)
+            }
+        }
     }
 }
 

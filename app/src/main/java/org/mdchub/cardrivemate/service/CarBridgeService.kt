@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -32,8 +33,14 @@ import org.mdchub.cardrivemate.core.transport.BridgeController
 import org.mdchub.cardrivemate.core.transport.BridgePacket
 import org.mdchub.cardrivemate.core.transport.BridgeRuntimeHub
 import org.mdchub.cardrivemate.core.transport.BridgeStatus
+import org.mdchub.cardrivemate.data.preferences.AppSettings
 import org.mdchub.cardrivemate.data.preferences.DevicePreferences
 import org.mdchub.cardrivemate.data.preferences.DeviceRole
+import org.mdchub.cardrivemate.feature.calls.CallEventDispatcher
+import org.mdchub.cardrivemate.feature.calls.CallOverlayManager
+import org.mdchub.cardrivemate.feature.calls.CallRuntimeHub
+import org.mdchub.cardrivemate.feature.calls.GsmCallReceiver
+import org.mdchub.cardrivemate.feature.calls.WhatsappCallMonitor
 import org.mdchub.cardrivemate.feature.navigation.CarNavLauncher
 import org.mdchub.cardrivemate.feature.navigation.NavRuntimeHub
 import org.mdchub.cardrivemate.feature.onboarding.PermissionChecker
@@ -44,7 +51,13 @@ class CarBridgeService : Service() {
     private lateinit var preferences: DevicePreferences
     private lateinit var controller: BridgeController
     private lateinit var fusionCoordinator: FusionCoordinator
+    private lateinit var callOverlayManager: CallOverlayManager
     private var navJobs: MutableList<Job> = mutableListOf()
+    private var callFeatureJobs: MutableList<Job> = mutableListOf()
+    private var testCallJob: Job? = null
+    private var gsmCallReceiver: GsmCallReceiver? = null
+    @Volatile
+    private var currentSettingsSnapshot: AppSettings = AppSettings()
     private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -63,6 +76,10 @@ class CarBridgeService : Service() {
             context = applicationContext,
             scope = serviceScope
         )
+        callOverlayManager = CallOverlayManager(
+            context = applicationContext,
+            scope = serviceScope
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -70,6 +87,7 @@ class CarBridgeService : Service() {
             ACTION_STOP -> {
                 releaseLocks()
                 stopNavJobs()
+                stopCallListeners()
                 fusionCoordinator.stop()
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 serviceScope.launch {
@@ -82,6 +100,10 @@ class CarBridgeService : Service() {
             }
             ACTION_TEST_PING -> {
                 controller.sendTestPing()
+                return START_STICKY
+            }
+            ACTION_TEST_CALL -> {
+                runTestCallSimulation()
                 return START_STICKY
             }
             ACTION_SYNC_MOCK_GPS -> {
@@ -97,6 +119,7 @@ class CarBridgeService : Service() {
                     controller.start(settings)
                     fusionCoordinator.start(settings)
                     startNavHandoffListeners(settings.role)
+                    startCallListeners(settings)
                 }
             }
         }
@@ -106,6 +129,7 @@ class CarBridgeService : Service() {
     override fun onDestroy() {
         releaseLocks()
         stopNavJobs()
+        stopCallListeners()
         fusionCoordinator.stop()
         kotlinx.coroutines.runBlocking {
             withTimeoutOrNull(800L) {
@@ -158,6 +182,110 @@ class CarBridgeService : Service() {
     private fun stopNavJobs() {
         navJobs.forEach { it.cancel() }
         navJobs.clear()
+    }
+
+    private fun startCallListeners(initialSettings: AppSettings) {
+        stopCallListeners()
+        currentSettingsSnapshot = initialSettings
+
+        callFeatureJobs += serviceScope.launch {
+            preferences.settingsFlow.collect { latest ->
+                currentSettingsSnapshot = latest
+                WhatsappCallMonitor.setEnabled(
+                    latest.role == DeviceRole.HAND_PHONE && latest.mirrorWhatsappCalls
+                )
+                if (latest.role == DeviceRole.HAND_PHONE &&
+                    !latest.mirrorGsmCalls &&
+                    !latest.mirrorWhatsappCalls
+                ) {
+                    CallEventDispatcher.reset()
+                }
+            }
+        }
+
+        if (initialSettings.role == DeviceRole.HAND_PHONE) {
+            WhatsappCallMonitor.setEnabled(initialSettings.mirrorWhatsappCalls)
+            val receiver = GsmCallReceiver {
+                currentSettingsSnapshot.role == DeviceRole.HAND_PHONE &&
+                    currentSettingsSnapshot.mirrorGsmCalls
+            }
+            receiver.register(applicationContext)
+            gsmCallReceiver = receiver
+        } else if (initialSettings.role == DeviceRole.CAR_DISPLAY) {
+            WhatsappCallMonitor.setEnabled(false)
+            callFeatureJobs += serviceScope.launch {
+                BridgeRuntimeHub.incomingPackets
+                    .filterIsInstance<BridgePacket.CallEvent>()
+                    .collect { event ->
+                        val settings = currentSettingsSnapshot
+                        val isGsm = event.source.startsWith("GSM", ignoreCase = true)
+                        val allowed = if (isGsm) {
+                            settings.mirrorGsmCalls
+                        } else {
+                            settings.mirrorWhatsappCalls
+                        }
+                        if (allowed || event.state == "ENDED") {
+                            callOverlayManager.handleCallEvent(event)
+                        }
+                    }
+            }
+        }
+    }
+
+    private fun stopCallListeners() {
+        testCallJob?.cancel()
+        testCallJob = null
+        callFeatureJobs.forEach { it.cancel() }
+        callFeatureJobs.clear()
+        gsmCallReceiver?.unregister(applicationContext)
+        gsmCallReceiver = null
+        WhatsappCallMonitor.setEnabled(false)
+        CallEventDispatcher.reset()
+        callOverlayManager.dismiss()
+        CallRuntimeHub.update { it.copy(activeCall = null) }
+    }
+
+    private fun runTestCallSimulation() {
+        testCallJob?.cancel()
+        testCallJob = serviceScope.launch {
+            val prefs = preferences.settingsFlow.first()
+            val callId = "test-${System.currentTimeMillis()}"
+            val ringing = BridgePacket.CallEvent(
+                callId = callId,
+                state = "RINGING",
+                callerName = "Test Caller (Honor X7)",
+                phoneNumber = "+971 55 161 8462",
+                source = "GSM",
+                epochMs = System.currentTimeMillis()
+            )
+            val active = ringing.copy(state = "ACTIVE", epochMs = System.currentTimeMillis())
+            val ended = ringing.copy(state = "ENDED", epochMs = System.currentTimeMillis())
+
+            fun emitTestEvent(event: BridgePacket.CallEvent) {
+                if (prefs.role == DeviceRole.CAR_DISPLAY) {
+                    callOverlayManager.handleCallEvent(event)
+                } else {
+                    val sent = BridgeRuntimeHub.sendPacket(event)
+                    CallRuntimeHub.update {
+                        it.copy(
+                            activeCall = if (event.state == "ENDED") null else event,
+                            lastStatusText = when (event.state) {
+                                "RINGING" -> "Test Call -> ZmBIZI Z2" +
+                                    if (sent) " (sent)" else " (Bridge offline)"
+                                "ACTIVE" -> "Test Call Active -> ZmBIZI Z2"
+                                else -> "Test Call Ended"
+                            }
+                        )
+                    }
+                }
+            }
+
+            emitTestEvent(ringing)
+            delay(2500L)
+            emitTestEvent(active)
+            delay(3500L)
+            emitTestEvent(ended)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -268,6 +396,7 @@ class CarBridgeService : Service() {
         const val ACTION_START = "org.mdchub.cardrivemate.action.START_BRIDGE"
         const val ACTION_STOP = "org.mdchub.cardrivemate.action.STOP_BRIDGE"
         const val ACTION_TEST_PING = "org.mdchub.cardrivemate.action.TEST_PING"
+        const val ACTION_TEST_CALL = "org.mdchub.cardrivemate.action.TEST_CALL"
         const val ACTION_SYNC_MOCK_GPS = "org.mdchub.cardrivemate.action.SYNC_MOCK_GPS"
         const val EXTRA_MOCK_GPS_ENABLED = "extra_mock_gps_enabled"
 
@@ -288,6 +417,13 @@ class CarBridgeService : Service() {
         fun sendTestPing(context: Context) {
             val intent = Intent(context, CarBridgeService::class.java).apply {
                 action = ACTION_TEST_PING
+            }
+            context.startService(intent)
+        }
+
+        fun sendTestCall(context: Context) {
+            val intent = Intent(context, CarBridgeService::class.java).apply {
+                action = ACTION_TEST_CALL
             }
             context.startService(intent)
         }

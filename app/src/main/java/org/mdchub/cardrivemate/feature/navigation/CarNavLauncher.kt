@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
+import kotlinx.coroutines.delay
 import org.mdchub.cardrivemate.MainActivity
 import org.mdchub.cardrivemate.core.transport.BridgePacket
 import org.mdchub.cardrivemate.data.preferences.PreferredNavApp
@@ -13,12 +14,22 @@ import java.util.Locale
 
 object CarNavLauncher {
 
-    fun launch(
+    suspend fun launch(
         context: Context,
         destination: BridgePacket.NavDestination,
         preferredNavApp: PreferredNavApp
     ): Boolean {
         wakeScreenBriefly(context)
+
+        // Exit active Google Maps route before launching new/rerouted destination
+        // so Maps doesn't block with "Cancel navigation? Yes/No" countdown.
+        if (preferredNavApp == PreferredNavApp.GOOGLE_MAPS &&
+            CarDriveNotificationListener.hasActiveMapsNavigation()
+        ) {
+            if (CarDriveNotificationListener.tryExitGoogleMapsNavigation()) {
+                delay(700L)
+            }
+        }
 
         val primaryIntent = buildIntent(destination, preferredNavApp)
         val launchedPrimary = runCatching {
@@ -75,8 +86,12 @@ object CarNavLauncher {
         return launchedFallback
     }
 
-    fun stopNavigation(context: Context): Boolean {
+    suspend fun stopNavigation(context: Context): Boolean {
         val exitedMaps = CarDriveNotificationListener.tryExitGoogleMapsNavigation()
+        if (exitedMaps) {
+            // Wait for Maps to tear down navigation before bringing CarDrive forward, preventing PiP window
+            delay(600L)
+        }
         val bringAppForward = Intent(context, MainActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -91,7 +106,7 @@ object CarNavLauncher {
                 lastStatusText = if (exitedMaps) {
                     "Exited Google Maps navigation (from Hand Phone)"
                 } else {
-                    "Returned to CarDrive (tap Notification Access in Wizard to also exit Maps route)"
+                    "Enable Notification Access on ZmBIZI Z2 to exit Maps completely"
                 }
             )
         }
