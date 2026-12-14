@@ -34,8 +34,9 @@ object CallEventDispatcher {
         source: String,
         epochMs: Long
     ): BridgePacket.CallEvent? = synchronized(lock) {
-        val cleanName = callerName.trim().ifBlank { phoneNumber.trim().ifBlank { "Incoming Call" } }
-        val cleanNumber = phoneNumber.trim()
+        val incomingName = callerName.trim()
+        val incomingNumber = phoneNumber.trim()
+        val candidateName = incomingName.ifBlank { incomingNumber.ifBlank { "Incoming Call" } }
 
         if (state == "ENDED") {
             if (currentCallId == null || currentState == "ENDED") {
@@ -44,8 +45,8 @@ object CallEventDispatcher {
             val endedEvent = BridgePacket.CallEvent(
                 callId = currentCallId ?: callId,
                 state = "ENDED",
-                callerName = currentCallerName.ifBlank { cleanName },
-                phoneNumber = currentPhoneNumber.ifBlank { cleanNumber },
+                callerName = currentCallerName.ifBlank { candidateName },
+                phoneNumber = currentPhoneNumber.ifBlank { incomingNumber },
                 source = currentSource.ifBlank { source },
                 epochMs = epochMs
             )
@@ -57,23 +58,31 @@ object CallEventDispatcher {
             return@synchronized endedEvent
         }
 
-        val isSameActiveCall = currentCallId == callId && currentState == state
-        val improvedInfo = (currentPhoneNumber.isBlank() && cleanNumber.isNotBlank()) ||
-            (currentCallerName != cleanName && cleanName != "Incoming Call" && cleanName != "Unknown Caller")
+        val isSameCall = currentCallId == callId && currentState != null && currentState != "ENDED"
+        val isGenericIncoming = incomingName.isBlank() ||
+            incomingName == "Incoming Call" ||
+            incomingName == "Unknown Caller" ||
+            (incomingNumber.isNotBlank() && incomingName == incomingNumber)
+        val hasResolvedCurrentName = isSameCall &&
+            currentCallerName.isNotBlank() &&
+            currentCallerName != "Incoming Call" &&
+            currentCallerName != "Unknown Caller" &&
+            currentCallerName != currentPhoneNumber
+
+        val finalName = if (hasResolvedCurrentName && isGenericIncoming) {
+            currentCallerName
+        } else {
+            candidateName
+        }
+        val finalNumber = incomingNumber.ifBlank { if (isSameCall) currentPhoneNumber else "" }
+
+        val isSameActiveCall = isSameCall && currentState == state
+        val improvedInfo = (currentPhoneNumber.isBlank() && finalNumber.isNotBlank()) ||
+            (currentCallerName != finalName && finalName != "Incoming Call" && finalName != "Unknown Caller")
 
         if (isSameActiveCall && !improvedInfo) {
             return@synchronized null
         }
-
-        val finalName = if (
-            (cleanName == "Incoming Call" || cleanName == "Unknown Caller") &&
-            currentCallerName.isNotBlank()
-        ) {
-            currentCallerName
-        } else {
-            cleanName
-        }
-        val finalNumber = cleanNumber.ifBlank { currentPhoneNumber }
 
         currentCallId = callId
         currentState = state
